@@ -2,10 +2,10 @@
  *  tapped away; 1.6.0-1.6.1 had Apple's alert). toast(): one line, gone by itself after 6 s - what the page handled
  *  itself, or a tap that did not take. stay(): a capsule that stays while there can be no picture until something
  *  changes; with a fix (action) it is a button with a chevron (.tap) that goes there. A passing toast shows over a
- *  staying one and gives it back. Where the capsule sits (the screen's foot, the open panel's top) is the page's
- *  business (main.ts moves the element); .passing marks a toast with no staying capsule under it, which the open panel
- *  floats over its page instead of making room for it (review 2026-11-29: the page moved down under a finger, just
- *  after a tap that did not take, and back 6 s later). */
+ *  staying one and gives it back. Where the capsule sits is the page's business (main.ts moves the element, style.css
+ *  places it): the screen's foot; in the open panel a staying one at the top, in the layout, and a passing one - a
+ *  toast with no staying capsule under it, marked .passing - floating at the foot (1.7.0: nothing on the page moves by
+ *  itself; in the layout, it moved the page down just after a tap that did not take, and back 6 s later). */
 export type Capsule = { toast(text: string): void; stay(text: string, action?: (() => void) | null): void; unstay(): void };
 
 type Timers = { set(fn: () => void, ms: number): number; clear(id: number): void };

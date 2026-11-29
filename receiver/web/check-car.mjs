@@ -580,9 +580,35 @@ console.log('Compatible display: automatic below Chrome 120, neither low-latency
   run(6000);assert.equal(pill.textContent,'此车机不支持 H.265 解码，请将视频编码改为「自动」','the staying one comes back');assert.equal(attrs.role,'button');
   assert(!classes.has('passing'));
   const css=readFileSync(new URL('./src/style.css',import.meta.url),'utf8');
-  assert.match(css,/#settings-notices > #toast\.passing \{ position:absolute; z-index:1; left:50%; transform:translateX\(-50%\);[^}]*pointer-events:none;/);
+  // 1.7.0: at the panel's foot, as over the picture and on the box page; what lasts keeps its place at the top
+  assert.match(css,/#settings-notices > #toast\.passing \{ position:absolute; z-index:1; left:50%; transform:translateX\(-50%\);[^}]*top:auto; bottom:max\(var\(--space-4\),env\(safe-area-inset-bottom\)\); margin:0; pointer-events:none;/);
   n.unstay();assert.equal(pill.hidden,true,'gone once the codec changes or a picture comes');
   n.stay('不是安全连接，请用盒子的 https:// 地址打开本页');assert.equal(attrs.role,'status','no fix here: not a button');assert(!classes.has('tap'));
+}
+{ // 1.7.0 (owner, 2026-11-29: pushing or floating, and the notices like it): nothing on the page moves by itself. A
+  // notice that goes after 6 s floats; what takes room stays until what it says changes.
+  const main=readFileSync(new URL('./src/main.ts',import.meta.url),'utf8'),css=readFileSync(new URL('./src/style.css',import.meta.url),'utf8');
+  const html=readFileSync(new URL('./index.html',import.meta.url),'utf8'),i18n=readFileSync(new URL('./src/i18n.ts',import.meta.url),'utf8');
+  // the panel's two lines that spoke for 6 s and went are passing capsules; the footers keep what lasts
+  assert.match(main,/setDisplayStatus\(null\); if \(how\.reason === 'manual'\) toast\(t\('applied'\)\); return true;/);
+  assert.match(main,/if \(body\.restarting\) toast\(t\('locationReconnecting'\)\);/);
+  assert.doesNotMatch(main,/statusTimer|locationTimer|locationNote|location-status/);
+  assert.doesNotMatch(html,/id="location-status"/);
+  assert.match(i18n,/locationReconnecting: \['车辆定位已开启，正在重新连接 CarPlay', 'Car location on; reconnecting CarPlay'\]/);
+  assert.match(i18n,/applied: \['已保存，正在重新连接 CarPlay', 'Saved; reconnecting CarPlay'\]/);
+  // a pick not applied yet survives the automatic fit's read 1.5 s after the panel opens; opening starts afresh
+  assert.match(main,/if \(!keep \|\| el\('apply'\)\.hidden\) \{\n    el<HTMLSelectElement>\('fps'\)\.value = String\(display\.fps\);/);
+  assert.match(main,/panel\.showModal\(\);\n  \}\n  void loadDisplay\(false\);/);
+  assert.match(main,/if \(current && !expectRestart && !holding\) \{ display = current; showDisplay\(\); showLocation\(current\); \}/);
+  // 「正在读取…」 only for a slow read: it came and went at every opening of the panel and every reconnection
+  assert.match(main,/const slow = window\.setTimeout\(\(\) => \{ if \(!el\('display-status'\)\.textContent\) setDisplayStatus\('loading'\); \}, 500\);/);
+  // the waiting screen makes room for a staying capsule only; a passing one floats over its foot
+  assert.match(css,/#app:has\(> #toast:not\(\[hidden\]\):not\(\.passing\)\) #overlay \{ padding-bottom:/);
+  assert.doesNotMatch(css,/#app:has\(> #toast:not\(\[hidden\]\)\) #overlay/);
+  // the box page's row on the waiting screen is dimmed in place while the box does not answer, never taken away
+  assert.match(main,/if \(off\) \{ row\.setAttribute\('aria-disabled', 'true'\); row\.tabIndex = -1; \}/);
+  assert.doesNotMatch(main,/el\('box-link'\)\.hidden/);
+  assert.match(css,/a\.cell\[aria-disabled=true\] \{ pointer-events:none; color:var\(--secondary\); \}/);
 }
 { // 1.6.0: until a language is chosen, the car browser's own (Apple: detect what can be detected); it was zh for all
   const {defaultLanguage}=await load('i18n');

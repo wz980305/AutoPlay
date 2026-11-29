@@ -1,6 +1,8 @@
 # Build outputs
 build/
 .gradle/
+# Kotlin 2's compiler daemon sessions
+.kotlin/
 **/build/
 web/node_modules/
 web/dist/

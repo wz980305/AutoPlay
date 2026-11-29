@@ -117,6 +117,8 @@ sh -n openwrt/autoplay/files/autoplay.init && sh -n box/scripts/build-bundle.sh
 
 9. 挂断电话后的声音（1.6.10）：打着电话连上 CarPlay、把声音切到车上、挂断，再在 CarPlay 里放 Apple Music。车机自带的 Apple Music 退出登录前后各试一次；每次下载诊断记录，看 `CarPlay app states` 里 `call=` 何时变成 `none`、其后 `CarPlay resource ownership` 里 iPhone 有没有拿走音频（resourceID=2,entity=1），再对照车机媒体栏当时的来源（`docs/AUDIO.md` 第七节）。
 
+10. 提示不让页面自己移动（1.7.0）：「AutoPlay」面板「常用」里在车机浏览器未允许位置时打开「车辆定位」，胶囊应浮在面板下方，面板里的分类和各行不动，6 秒后胶囊消失时也不动；「显示」里改帧率点「应用」，出现「已保存，正在重新连接 CarPlay」胶囊，「画质与兼容」一行之后不再自己上移；打开面板后马上选一个帧率，「应用」那一行应一直留着。等待画面在盒子断开时「AutoPlay 设置」一行变灰、不消失，下面「AutoPlay」一行不动。在升级的下载阶段拔掉盒子的电，开机后「AutoPlay 设置 → 更新」应马上显示「上次升级未完成」，「立即升级」可以再点（从 1.6.10 升 1.7.0 那一次还是旧做法，要等 20 分钟）。
+
 技术路径 §八的问题：
 
 - iPhone 加入 F50 热点后，会不会走 F50 的 SIM 卡上网（流量费 + 挤占带宽）。

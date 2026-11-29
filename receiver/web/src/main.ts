@@ -149,8 +149,12 @@ function render() {
   el('app').dataset.state = state;
   el('connection-text').textContent = t(state);
   el('connection-hint').textContent = hintFor();
-  // The box's own page is no help while the box itself does not answer.
-  if (boxPort) el('box-link').hidden = !statusHint(state, 0).boxLink;
+  // The box's own page is no help while the box itself does not answer: its row stays, dimmed (1.7.0). Taken away and
+  // given back with the connection - at every load of this page too - it moved the row under it by half a row.
+  if (boxPort) {
+    const off = !statusHint(state, 0).boxLink, row = el('box-link');
+    if (off) { row.setAttribute('aria-disabled', 'true'); row.tabIndex = -1; } else { row.removeAttribute('aria-disabled'); row.removeAttribute('tabindex'); }
+  }
   el('overlay').hidden = painted || holding;
   el('app').dataset.live = String(painted || holding);
   el('capabilities').textContent = !isSecureContext ? t('decodingInsecure') : typeof VideoDecoder === 'undefined' ? t('decodingMissing') : t('decodingOk');
@@ -355,7 +359,7 @@ function openPanel() {
     el('settings-notices').append(el('toast'));
     panel.classList.remove('closing'); panel.showModal();
   }
-  void loadDisplay();
+  void loadDisplay(false);
 }
 /** Leave along the path it came in (to the right), unless motion is reduced. */
 function closePanel() {
@@ -389,30 +393,36 @@ async function fetchDisplay(): Promise<Display | null> {
   try { const { ok, body } = await askBox<Display>('/api/display', { cache: 'no-store' }, READ_MS); return ok ? body : null; }
   catch { return null; }
 }
-async function loadDisplay() {
+/** keep: a read in the background (a new connection) leaves a pick not applied yet as it is (showDisplay); opening
+ *  the panel starts from the box's values. */
+async function loadDisplay(keep = true) {
   if (displayBusy || !token) return;
-  setDisplayStatus('loading');
+  // 「正在读取…」 only for a read that takes a while (1.7.0): from the box on the car's Wi-Fi one takes tens of ms, and the
+  // line came and went at every opening of the panel and every reconnection, moving the group under it twice.
+  const slow = window.setTimeout(() => { if (!el('display-status').textContent) setDisplayStatus('loading'); }, 500);
   const loaded = await fetchDisplay();
+  window.clearTimeout(slow);
   if (!loaded) { setDisplayStatus('loadFail'); return; }
-  display = loaded; showDisplay(); showLocation(loaded); fit(); scheduleAuto();
+  display = loaded; showDisplay(keep); showLocation(loaded); fit(); scheduleAuto();
 }
-let statusTimer = 0;
+/** The group's footer says what lasts until something changes - reading, applying, a change waiting for the next
+ *  session, a failed read - and goes when that changes, never on a timer (1.7.0: "Saved, reconnecting" spoke for 6 s
+ *  and went, and the rows under it moved up by themselves; it is a passing capsule now). */
 function setDisplayStatus(key: Key | null) {
   const status = el('display-status');
-  window.clearTimeout(statusTimer);
   if (!key) { delete status.dataset.i18n; status.textContent = ''; return; }   // quiet (what went wrong is a capsule)
   status.dataset.i18n = key; status.textContent = t(key);
-  // "Saved, reconnecting" has said its piece once CarPlay is back (about 5 s): the footer goes quiet again, as in iOS.
-  if (key === 'applied') statusTimer = window.setTimeout(() => {
-    if (status.dataset.i18n === 'applied') { delete status.dataset.i18n; status.textContent = ''; }
-  }, 6000);
 }
 /** The rows show the box's values; the status line under the button speaks only while something is happening (or a
  *  change waits for the next session). The resolution, codec and frame rate in use are on the debug overlay and under
  *  Connection (1.3.0; the permanent "1920 × 998 / 30 fps / H.265" line said the same thing a third time). */
-function showDisplay() {
+function showDisplay(keep = true) {
   if (!display) return;
-  el<HTMLSelectElement>('fps').value = String(display.fps); el<HTMLSelectElement>('ui-scale').value = String(display.uiScale);
+  // A frame rate or UI size picked and not applied yet stays (1.7.0). The automatic fit reads the box 1.5 s after
+  // every opening of the panel (adapt) and set the rows back: the pick was undone and the 「应用」 row went, by itself.
+  if (!keep || el('apply').hidden) {
+    el<HTMLSelectElement>('fps').value = String(display.fps); el<HTMLSelectElement>('ui-scale').value = String(display.uiScale);
+  }
   refreshPickers();
   if (display.pending) setDisplayStatus('nextSession');
   else { delete el('display-status').dataset.i18n; el('display-status').textContent = ''; }
@@ -445,7 +455,9 @@ async function saveDisplay(target: Display, how: { defer?: boolean; reason: stri
       WRITE_MS);
     if (!ok || !body?.ok) throw new Error();
     if (body.deferred) { if (display) display.pending = true; setDisplayStatus('deferred'); return true; }
-    display = { ...target, pending: false }; setDisplayStatus('applied'); return true;
+    // A change made here is confirmed by a passing capsule; one the page made by itself says nothing more (its cause
+    // has its own capsule: 30 fps, H.264) - the footer said "Saved, reconnecting" for both until 1.7.0.
+    display = { ...target, pending: false }; setDisplayStatus(null); if (how.reason === 'manual') toast(t('applied')); return true;
   } catch {
     if (restart) { endExpectRestart(); fit(); }
     // A change made by hand that did not take is a capsule (1.6.2; an alert in 1.6.0-1.6.1, a line in the group's
@@ -517,7 +529,7 @@ function pageEvent(ev: number) {
   connection.send({type:'stats',stats:{ev,hidden:document.hidden?1:0,width:screen.clientWidth,height:screen.clientHeight,...viewport()}});
 }
 /** Which page build runs (raised with each build tried in the car). */
-const BUILD = 202611222300;
+const BUILD = 202611291300;
 /** What the browser says of the space it gives the page, to find the car's bar over a fullscreen page (2026-10-13):
  *  window, visual viewport (and its offset), screen, available screen, outer window, pixel ratio. */
 function viewport(): Record<string, number> {
@@ -655,17 +667,6 @@ const locationFeed = new LocationFeed(fix => {
   lastFix = fix; hudFixes++; showDatumChoices(); rememberPlace(fix.lat, fix.lon);
   send({ type: 'location', location: zone ? { ...fix, zone } : fix });
 }, navigator.geolocation, () => !document.hidden, () => toast(t('locationDenied')));
-let locationTimer = 0;
-/** What a location change came to (1.6.0): under the 导航 group while the panel is open, as the picture settings say
- *  theirs under 画质 (it was a capsule across the top of the panel); a toast over the picture otherwise (the browser
- *  can take the permission back while driving). "Reconnecting" has said its piece after about 6 s. */
-function locationNote(key: Key | null) {
-  const line = el('location-status');
-  window.clearTimeout(locationTimer);
-  if (key && !el<HTMLDialogElement>('settings').open) { toast(t(key)); key = null; }
-  if (key) { line.dataset.i18n = key; line.textContent = t(key); } else { delete line.dataset.i18n; line.textContent = ''; }
-  if (key === 'locationReconnecting') locationTimer = window.setTimeout(() => locationNote(null), 6000);
-}
 /** The datum row shows inside China's rectangle only (or once GCJ-02 is chosen). Each choice carries the position it
  *  would give the iPhone, written as the iPhone's Compass app writes it: the one that matches Compass is right.
  *  "Automatic" also says which of the two it comes to here. */
@@ -691,7 +692,7 @@ function showLocation(from: Display) { if (!locationBusy) applyLocation(from.car
 async function setLocation(on: boolean, datum: string, picked = false) {
   if (!token || locationBusy) return;
   const was = { on: locationFeed.enabled, datum: datumSelect.value };
-  locationBusy = true; locationSwitch.disabled = true; locationNote(null);
+  locationBusy = true; locationSwitch.disabled = true;
   try {
     if (on && !was.on) {
       const permission = await askLocation(navigator.geolocation);
@@ -703,7 +704,9 @@ async function setLocation(on: boolean, datum: string, picked = false) {
       { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(picked ? { enabled: on, datum } : { enabled: on }) }, WRITE_MS);
     if (!ok || !body?.ok) throw new Error();
     applyLocation(on, datum);
-    if (body.restarting) locationNote('locationReconnecting');
+    // A passing capsule, wherever it is tapped (1.7.0): under the 导航 group while the panel was open it spoke for 6 s
+    // and went, and the page under it moved by itself.
+    if (body.restarting) toast(t('locationReconnecting'));
   } catch { applyLocation(was.on, was.datum); toast(t('locationFail')); }
   finally { locationBusy = false; locationSwitch.disabled = false; }
 }
