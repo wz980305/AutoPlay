@@ -575,6 +575,20 @@ def backup(root, openwrt):
     return target
 
 
+def this_boot():
+    """The kernel's id of this boot ("" without one). An update runs as a procd service of one run (launch), so a
+    record of it from another boot that is not final was cut short by a power cut or a restart of the box."""
+    try:
+        return Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+    except OSError:
+        return ""
+
+
+def cut_short(progress):
+    """An update-status record left unfinished by an earlier boot (the records of 1.6.10 and before carry no boot)."""
+    return progress.get("phase") not in (None, "done", "failed") and progress.get("boot") not in (None, "", this_boot())
+
+
 def journal_path(root):
     return Path(root) / JOURNAL
 
@@ -683,8 +697,23 @@ def return_state_to_legacy(root, legacy_root=None):
 
 def recover(root, say=print, version=None, run_apk=None):
     """At supervisor start: finish or roll back an update the power cut (reliability_audit #8). Returns a short
-    text when something was done, None when the journal is clean. version/run_apk are for tests."""
+    text when something was done, None when the journal is clean. version/run_apk are for tests.
+
+    The page's record of an update cut short is settled too (review 2026-11-29). Until then the page and LuCI said
+    「正在升级」 after one, and refused another try, until 20 minutes after its last record - longer on a clock that starts
+    from its last saved time - and one cut before the journal's "installing" was never said to have ended."""
     root = Path(root)
+    status_file = root / "state/update-status.json"
+    progress = read(status_file)
+    cut = cut_short(progress)
+    text = recover_journal(root, say, version, run_apk, cut)
+    if cut and read(status_file) == progress:
+        save(status_file, {"phase": "failed", "message": "升级因断电或重启中断", "at": int(time.time())})
+        text = text or "the update of the boot before ended unfinished, before it installed anything"
+    return text
+
+
+def recover_journal(root, say, version, run_apk, cut):
     journal = read(journal_path(root))
     phase = journal.get("phase")
     if phase not in ("installing", "restoring"):
@@ -697,6 +726,9 @@ def recover(root, say=print, version=None, run_apk=None):
     if phase == "installing" and current == journal.get("target"):
         # apk finished, the health check never ran: let this boot be the check (the supervisor's status says).
         write_journal(root, phase="done", target=journal.get("target"), previous=journal.get("previous"), recovered=True)
+        if cut:   # in the same boot it is the install's own record: the package's postinst restarted this service
+            save(root / "state/update-status.json", {"phase": "done", "message": f"已升级到 {current}", "version": current,
+                                                     "at": int(time.time())})
         return f"install of {current} completed before the power cut; running it now"
     previous = [path for path in journal.get("previous_files", []) if Path(path).is_file()]
     if not previous:
@@ -717,9 +749,10 @@ def install(root, openwrt=None, key=KEY):
     root = Path(root)
     openwrt = is_openwrt() if openwrt is None else openwrt
     status_file = root / "state/update-status.json"
+    boot = this_boot()
 
     def status(phase, message, **extra):
-        save(status_file, {"phase": phase, "message": message, "at": int(time.time()), **extra})
+        save(status_file, {"phase": phase, "message": message, "at": int(time.time()), "boot": boot, **extra})
 
     status("checking", "正在检查最新版本")
     try:
@@ -760,9 +793,10 @@ def install(root, openwrt=None, key=KEY):
 
 
 def running(root):
-    """An install started less than 20 minutes ago that has not finished."""
+    """An install of this boot started less than 20 minutes ago that has not finished."""
     state = read(Path(root) / "state/update-status.json")
-    return state.get("phase") not in (None, "done", "failed") and time.time() - state.get("at", 0) < 1200
+    return (state.get("phase") not in (None, "done", "failed") and not cut_short(state)
+            and time.time() - state.get("at", 0) < 1200)
 
 
 def launch(root, openwrt=None):
@@ -779,7 +813,8 @@ def launch(root, openwrt=None):
     install = [sys.executable, str(Path(__file__).resolve()), "install", "--root", str(root)]
     service = {"name": "autoplay-update", "instances": {"update": {"command": install, "stdout": True, "stderr": True}}}
     command = ["ubus", "call", "service", "set", json.dumps(service)]
-    save(root / "state/update-status.json", {"phase": "starting", "message": "正在开始升级", "at": int(time.time())})
+    save(root / "state/update-status.json", {"phase": "starting", "message": "正在开始升级", "at": int(time.time()),
+                                             "boot": this_boot()})
     try:
         # The finished run before, if any: procd would not start an unchanged instance again.
         run("ubus", "call", "service", "delete", json.dumps({"name": "autoplay-update"}), timeout=30)

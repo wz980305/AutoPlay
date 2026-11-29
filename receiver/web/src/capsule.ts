@@ -3,7 +3,9 @@
  *  itself, or a tap that did not take. stay(): a capsule that stays while there can be no picture until something
  *  changes; with a fix (action) it is a button with a chevron (.tap) that goes there. A passing toast shows over a
  *  staying one and gives it back. Where the capsule sits (the screen's foot, the open panel's top) is the page's
- *  business (main.ts moves the element). */
+ *  business (main.ts moves the element); .passing marks a toast with no staying capsule under it, which the open panel
+ *  floats over its page instead of making room for it (review 2026-11-29: the page moved down under a finger, just
+ *  after a tap that did not take, and back 6 s later). */
 export type Capsule = { toast(text: string): void; stay(text: string, action?: (() => void) | null): void; unstay(): void };
 
 type Timers = { set(fn: () => void, ms: number): number; clear(id: number): void };
@@ -13,8 +15,8 @@ export const TOAST_MS = 6000;
 export function capsule(pill: HTMLElement, timers: Timers = WINDOW_TIMERS): Capsule {
   let staying: { text: string; action: (() => void) | null } | null = null;
   let timer = 0;
-  const show = (text: string, action: (() => void) | null) => {
-    pill.textContent = text; pill.hidden = false; pill.classList.toggle('tap', !!action);
+  const show = (text: string, action: (() => void) | null, passing = false) => {
+    pill.textContent = text; pill.hidden = false; pill.classList.toggle('tap', !!action); pill.classList.toggle('passing', passing);
     if (action) { pill.setAttribute('role', 'button'); pill.tabIndex = 0; } else { pill.setAttribute('role', 'status'); pill.removeAttribute('tabindex'); }
   };
   // Only the staying capsule is a button; a passing one over it is not.
@@ -23,7 +25,7 @@ export function capsule(pill: HTMLElement, timers: Timers = WINDOW_TIMERS): Caps
   pill.addEventListener('keydown', e => { const key = (e as KeyboardEvent).key; if ((key === 'Enter' || key === ' ') && !timer && staying?.action) { e.preventDefault(); go(); } });
   return {
     toast(text) {
-      show(text, null); timers.clear(timer);
+      show(text, null, !staying); timers.clear(timer);
       timer = timers.set(() => { timer = 0; if (staying) show(staying.text, staying.action); else pill.hidden = true; }, TOAST_MS);
     },
     stay(text, action = null) { staying = { text, action }; timers.clear(timer); timer = 0; show(text, action); },

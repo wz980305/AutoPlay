@@ -4,7 +4,7 @@
 
 | 文件 | 作用 | 验证方式 |
 |---|---|---|
-| `harden.sh` | 第 1 周的配置类加固，一次性执行、可重复执行、可回退 | `sh -n`；在假根目录里跑过 apply / 重复 apply / revert |
+| `harden.sh` + `test_harden_shell.py` | 第 1 周的配置类加固，一次性执行、可重复执行、可回退 | `sh -n`；在假根目录里跑过 apply / 重复 apply / revert；`python3 -m unittest tools/f50/test_harden_shell.py`（开机调优服务的 tmpfs 一步） |
 | `measure.sh` + `measure.init` + `test_measure_shell.py` | procd 服务：每 10 秒记一行 CSV 到 tmpfs，每 60 秒追加到 SD 卡 | `sh -n`；本机 `--once` 和守护模式各跑过，列数对齐、重启不重复；`python3 -m unittest tools/f50/test_measure_shell.py` |
 | `measure-report.py` + `test_measure_report.py` | 把 CSV 变成文字摘要（最高温、降频分钟、CPU0 忙碌分位数……） | `python3 -m unittest tools/f50/test_measure_report.py` |
 
@@ -40,7 +40,7 @@ sh tools/f50/harden.sh --revert
 | 4 | `rm /etc/uhttpd.key /etc/uhttpd.crt; /etc/init.d/uhttpd restart`（只做一次，戳记 `uhttpd-key`） | PA#3 / WP7 | DashPlay 固定安装的 mu300 v2026.10.15 镜像里，LuCI 的 HTTPS 私钥所有设备共用一把 | 曾经信任旧证书的浏览器会再警告一次；旧密钥无法恢复（这正是目的） | 否 |
 | 5 | `mu300-usb adb off` | PA#15 / WP7 | 较新的 mu300 镜像默认在 USB 上开放 root 权限的 adb，任何插上数据线的主机都能拿到 root shell；接在车机数据口上供电时尤其危险 | 失去 adb 这条维护通道，改用 SSH；mu300 会把设置持久化到 `/etc/mu300/adb` | 否 |
 | 6 | 从 `/opt/mu300/bin/extra-modules` 的 modprobe 循环里删掉 `mali_kbase`、`sprd_gpu_cooling`、`sc27xx-vibra`（备份为 `extra-modules.autoplay-orig`；已加载的尝试 `rmmod`） | H5 | 无头盒子加载 GPU 驱动毫无用处，却占约 45 MiB 内存、拖慢启动；GPU 冷却设备和振动马达同理 | 这是对 mu300 自己脚本的文本修改：`mu300-update` 会把文件还原，升级后要重跑本脚本。脚本只在认出 `for m in … mali_kbase; do` 这一行时才动手，否则打印手工指引 | **是**（本次启动已加载的模块要等重启才释放） |
-| 7 | 安装 `/etc/init.d/autoplay-tune`（START=98）、`/etc/hotplug.d/net/50-autoplay-rps`、`/etc/sysctl.d/60-autoplay.conf`、`/etc/autoplay/tune.conf` | H1 / H3 / H9 / WP5 / WP6 | 见下表 | 见下表 | 否（`enable` + `restart` 立即生效） |
+| 7 | 安装 `/etc/init.d/autoplay-tune`（START=98）、`/etc/hotplug.d/net/50-autoplay-rps`、`/etc/sysctl.d/60-autoplay.conf`、`/etc/autoplay/tune.conf` | H1 / H3 / H9 / WP5 / WP6 | 见下表 | 见下表 | 否（`enable` + `restart` 立即生效）；AutoPlay 正在运行时 `/var/run/autoplay` 的 tmpfs 等下次开机 |
 | 8 | `tune2fs -e remount-ro <根设备>`（只在 `--fs` 时执行；同时让第 7 项在开机时 `mount -o remount,commit=30 /`） | H7 | 根文件系统在消费级 microSD 上，挂载时没指定 `errors=`，默认 `continue`：卡返回 I/O 错误时系统继续在损坏的文件系统上跑。`remount-ro` 把静默损坏变成可见的只读状态；`commit=30` 让断电时在飞行中的日志提交更少 | 卡出错时盒子会变成只读、CarPlay 配对等写入失败——这是想要的行为，但要有状态提示（WP8）。脚本先打印设备名和当前值，`--fs` 才执行 | 否（`tune2fs -e` 在挂载状态下即可改超级块） |
 | 9 | `uci commit network`、`uci commit wireless`、`wifi reload` | — | 把第 1、2 项落盘 | 见第 2 项 | — |
 
@@ -55,7 +55,7 @@ sh tools/f50/harden.sh --revert
 | `A76_MAX_KHZ` | `1500000` | 把 related_cpus 从 4 起的 cpufreq 策略（policy4 = CPU4–6，policy7 = CPU7）的 `scaling_max_freq` 设成频率表里 ≤1.5GHz 的最高档，并写入 `/run/mu300/cpu-ceiling`，这样 mu300 的 `thermal-guard` 降温后不会把上限抬回去 | H1：热预算 3W ≈ 投屏功耗；限频能削掉开机和 JIT 峰值的 1–2W | 每帧工作在大核上慢 1.3–1.5 倍，对这个负载无关紧要；之后 `mu300-cpu profile …` 会覆盖它。只是 `scaling_max_freq`，不碰电压和热触发点 |
 | `DMESG_LEVEL` | `1` | `dmesg -n 1`，控制台只打紧急信息 | H3 / PA#3：旧底座的 Wi-Fi 驱动刷屏在 CPU0 上占 1–3% | 控制台看不到内核警告；`logread` 不受影响 |
 | （固定） | — | `oom_score_adj`：java +500，hostapd/netifd/bluetoothd/dnsmasq/odhcpd −500；`/etc/init.d/autoplay-tune oom` 可随时重做 | H9：OOM 时应该先死可重启的接收端，而不是网络和蓝牙的底层 | 开机时 JVM 还没起，这里只是尽力而为；**正确的位置是接收端启动器给自己写 `/proc/self/oom_score_adj`** |
-| `RUN_TMPFS_SIZE` | `64m` | 把 `/var/run/autoplay` 单独挂成 64MB 的 tmpfs（`nosuid,nodev,noexec`） | H9：无上限的 tmpfs 日志杀不掉，会和 JVM 抢内存 | 日志超过 64MB 就写不进去；measure.sh 自己做了滚动 |
+| `RUN_TMPFS_SIZE` | `64m` | 把 `/var/run/autoplay` 单独挂成 64MB 的 tmpfs（`nosuid,nodev,noexec`） | H9：无上限的 tmpfs 日志杀不掉，会和 JVM 抢内存 | 日志超过 64MB 就写不进去；measure.sh 自己做了滚动。目录里已有东西（AutoPlay 在运行）时不挂，留到下次开机：挂上去会盖住它正在用的蓝牙总线套接字、状态和日志（2026-11-29 审查，`test_harden_shell.py`） |
 | （固定） | — | `ulimit -c 0` 加 `kernel.core_pattern=/dev/null` | H9：`core_pattern` 指向 `/tmp`，JVM 崩溃会往内存里倒核心转储 | 没有核心转储可分析；JVM 的 `hs_err` 文件不受影响 |
 | （固定） | — | `net.ipv4.tcp_notsent_lowat=32768` | WP6：导航、Siri 和视频挤在同一条 TCP 流里，前面可能压着约 300ms 的视频外加 256KiB 内核缓冲 | 对大吞吐无影响；只是让应用层更早感知背压 |
 | `LEDS_OFF` | `1` | 开机 20 秒后 `mu300-led idle on` + `mu300-led sleep`：全部熄灭，热告警仍会闪 | H1 / 功耗表：LED 30–60mW | 看不到状态灯；按键可唤醒 |

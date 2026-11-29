@@ -165,8 +165,10 @@ if (want('viewer')) {   // English labels (the longest strings) at the windowed 
 // for a category other than the first. Each is opened as the CarPlay page's settings panel links to it, with
 // ?night=1 or 0 and from=panel (the bar's button then reads 返回), in a browser whose own preference is the opposite: a
 // picture in the wrong colours shows at once.
+// 'ask-install' went with 1.5.4 (the update is confirmed in place); 'capsule' and 'notices' (1.6.0, 1.6.2) were never
+// photographed until the 2026-11-29 review. A name render_settings_states.py does not write fails the run.
 const BOX = ['fresh', 'live', 'live#net', 'live#more', 'available#update', 'checking#update', 'invited#update', 'live-open', 'invited', 'hot',
-  'bt-failed', 'pair-waiting', 'pair-confirm', 'ask-remove', 'ask-install', 'reset'];
+  'bt-failed', 'pair-waiting', 'pair-confirm', 'ask-remove', 'capsule', 'notices', 'reset'];
 if (want('box')) for (const vp of SHAPES) {
   console.log(`box ${vp.tag} ${vp.w}x${vp.h}@${vp.dsf}`);
   for (const name of BOX) {
@@ -175,7 +177,8 @@ if (want('box')) for (const vp of SHAPES) {
       const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dsf, locale: 'zh-CN', colorScheme: night ? 'light' : 'dark' });
       const page = await ctx.newPage();
       page.on('pageerror', e => console.log('  pageerror:', e.message));
-      await page.goto(`${box.url}box-${state}.html?night=${night}&from=panel${pane ? `#${pane}` : ''}`); await page.waitForTimeout(300);
+      const reply = await page.goto(`${box.url}box-${state}.html?night=${night}&from=panel${pane ? `#${pane}` : ''}`); await page.waitForTimeout(300);
+      if (!reply?.ok()) { console.log('  MISSING', name, 'is not a state of render_settings_states.py'); process.exitCode = 1; await ctx.close(); continue; }
       await shot(page, `box-${name.replace('#', '-')}-${night ? 'night' : 'day'}`, vp);
       const seen = await page.evaluate(() => {
         const px = sel => { const e = document.querySelector(sel); return e ? Math.round(parseFloat(getComputedStyle(e).fontSize) * 10) / 10 : null; };

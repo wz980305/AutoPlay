@@ -568,14 +568,19 @@ console.log('Compatible display: automatic below Chrome 120, neither low-latency
   const n=capsule(pill,timers);
   assert.equal(TOAST_MS,6000);
   n.toast('已改为 30 帧');assert.equal(pill.hidden,false);assert.equal(attrs.role,'status');assert(!classes.has('tap'));
+  assert(classes.has('passing'),'alone, a passing capsule floats in the open panel (review 2026-11-29)');
   run(5999);assert.equal(pill.hidden,false,'still there before 6 s');run(1);assert.equal(pill.hidden,true,'gone after 6 s');
   let went=0;n.stay('此车机不支持 H.265 解码，请将视频编码改为「自动」',()=>went++);
-  assert.equal(attrs.role,'button');assert(classes.has('tap'));assert.equal(pill.tabIndex,0);
+  assert.equal(attrs.role,'button');assert(classes.has('tap'));assert.equal(pill.tabIndex,0);assert(!classes.has('passing'),'a staying one keeps its room');
   run(60000);assert.equal(pill.hidden,false,'a staying capsule stays');
   handlers.click();assert.equal(went,1,'a tap goes to the fix');
   n.toast('画面解码出错，正在重新获取');assert.equal(pill.textContent,'画面解码出错，正在重新获取');assert.equal(attrs.role,'status');
+  assert(!classes.has('passing'),'over a staying one, in its place: nothing moves');
   handlers.click();assert.equal(went,1,'a passing capsule over it is no button');
   run(6000);assert.equal(pill.textContent,'此车机不支持 H.265 解码，请将视频编码改为「自动」','the staying one comes back');assert.equal(attrs.role,'button');
+  assert(!classes.has('passing'));
+  const css=readFileSync(new URL('./src/style.css',import.meta.url),'utf8');
+  assert.match(css,/#settings-notices > #toast\.passing \{ position:absolute; z-index:1; left:50%; transform:translateX\(-50%\);[^}]*pointer-events:none;/);
   n.unstay();assert.equal(pill.hidden,true,'gone once the codec changes or a picture comes');
   n.stay('不是安全连接，请用盒子的 https:// 地址打开本页');assert.equal(attrs.role,'status','no fix here: not a button');assert(!classes.has('tap'));
 }

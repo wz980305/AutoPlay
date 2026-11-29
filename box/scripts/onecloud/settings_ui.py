@@ -186,7 +186,10 @@ font-variant-numeric:tabular-nums;padding:var(--s3) var(--s3) var(--s2);margin:0
 .alerts{padding:var(--s2) var(--s3) 0}
 .layout{grid-template-columns:minmax(0,1fr);row-gap:var(--s2);padding:var(--s2) var(--s3) var(--s5)}
 .nav{position:static;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s1);padding:0}
-.nav a{min-width:0;min-height:var(--hit2);padding:var(--s1);justify-content:center;font-size:1rem;text-align:center}
+.nav a{position:relative;min-width:0;min-height:var(--hit2);padding:var(--s1);justify-content:center;font-size:1rem;text-align:center}
+/* The count on a category's corner, as on an app's icon: beside the name it broke 「更新」 in two on a phone (review
+   2026-11-29). */
+.nav i{position:absolute;top:-.35rem;right:-.35rem;min-width:1.25rem;height:1.25rem;padding:0 .3rem;border-radius:.625rem;font-size:.75rem;line-height:1.25rem}
 .pane{grid-column:1;grid-row:2} .pane>.group-title:first-child{margin-top:var(--s2)} .pane>.chain:first-child{margin-top:0}
 .flow{padding:var(--s2) var(--s3) var(--s5)}}
 @media (max-width:480px){h1{font-size:1.3rem} .tile{width:1.75rem;height:1.75rem} .tile svg{width:1.1rem;height:1.1rem}

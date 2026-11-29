@@ -481,6 +481,12 @@ class ManagedPageTests(unittest.TestCase):
                      # dot, colour alone)
                      '<a href="#update">更新<i>1</i></a>'):
             self.assertIn(text, html)
+        # On a phone the categories share a row and the badge sits on the corner: beside the name it left no room for
+        # 「更新」 on one line (review 2026-11-29).
+        import settings_ui as ui
+        narrow = ui.CSS[ui.CSS.index("@media (max-width:760px)"):]
+        self.assertIn(".nav a{position:relative;", narrow)
+        self.assertIn(".nav i{position:absolute;top:-.35rem;right:-.35rem;", narrow)
         # 1.5.0: no standing line under the group; a footer speaks only while something is happening
         self.assertNotIn("每天自动检查", html)
         self.assertNotIn("<p class=foot>", html)

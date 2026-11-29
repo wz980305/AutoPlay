@@ -345,8 +345,11 @@ oom_adj() {  # the restartable receiver dies first; the network and Bluetooth pl
 }
 run_tmpfs() {
 	local size=$(cfg RUN_TMPFS_SIZE)
-	mkdir -p "$RUN"
 	grep -qs " $RUN " /proc/mounts && return 0
+	# Never over a running AutoPlay (harden.sh restarts this service on a live box): its Bluetooth bus socket, status
+	# and logs would vanish under the mount until the next boot. At boot (here 98, AutoPlay 99) there is nothing yet.
+	if [ -n "$(ls -A "$RUN" 2>/dev/null)" ]; then say "$RUN in use: its tmpfs comes with the next boot"; return 0; fi
+	mkdir -p "$RUN"
 	mount -t tmpfs -o "size=${size:-64m},mode=0755,nosuid,nodev,noexec" tmpfs "$RUN" 2>/dev/null && say "tmpfs on $RUN (${size:-64m})"
 }
 leds() {
@@ -505,4 +508,4 @@ lever_tune
 lever_fs
 lever_commit
 echo
-echo "done. Reboot needed for: extra-modules (step 6). Check with: $0 --status"
+echo "done. Reboot needed for: extra-modules (step 6), and the tmpfs on /var/run/autoplay (step 7) if AutoPlay was running. Check with: $0 --status"

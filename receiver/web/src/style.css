@@ -172,6 +172,11 @@ button.text { border-radius:var(--radius); background:var(--cell); color:var(--l
 .settings-notices { flex:none; max-height:28vh; overflow:auto; }
 #settings-notices > #toast { position:relative; inset:auto; transform:none; width:auto; max-width:none; max-height:none;
   margin:var(--space-2) max(var(--space-4),calc(50% - 720px + var(--space-4))); animation:none; }
+/* A passing one (capsule.ts .passing) floats in the same place over the page and lets taps through; a staying one keeps
+   its room. Until 1.6.10 a passing one had room made too: the page moved down under a finger just after a tap that
+   did not take, and back 6 s later (review 2026-11-29). Its top is where the room would have begun (top:auto). */
+#settings-notices > #toast.passing { position:absolute; z-index:1; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 2 * var(--space-4));
+  margin:var(--space-2) 0 0; pointer-events:none; animation:drop .3s cubic-bezier(.2,.8,.2,1); }
 .settings-layout { display:grid; grid-template-columns:11rem minmax(0,1fr); gap:var(--space-4); width:100%; max-width:1440px; margin:0 auto; flex:1; min-height:0;
   padding:var(--space-3) max(var(--space-4),env(safe-area-inset-right)) 0 max(var(--space-4),env(safe-area-inset-left)); }
 .settings-nav { display:flex; flex-direction:column; gap:var(--space-2); padding-top:.25rem; overflow:auto; padding-bottom:var(--space-3); }

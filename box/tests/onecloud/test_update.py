@@ -465,6 +465,7 @@ class SignedReleaseTests(unittest.TestCase):
     def test_openwrt_installs_the_three_packages_after_a_clean_plan(self):
         code, calls, status = self.openwrt_install()
         self.assertEqual((code, status['phase']), (0, 'done'), status)
+        self.assertEqual(status['boot'], update.this_boot(), 'an update is of one boot')
         # While the new version is checked (up to 4 min) the page says so, not 「正在安装」 (1.6.4: the owner saw CarPlay
         # back and the page still installing); it still counts as running.
         self.assertEqual(self.seen_at_check, ['verifying'])
@@ -886,6 +887,57 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(update.read(update.journal_path(self.root))['phase'], 'rolled-back')
         self.assertIn('断电', update.read(self.root / 'state/update-status.json')['message'])
 
+    def boot(self, value):
+        patcher = patch.object(update, 'this_boot', lambda: value)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_an_update_cut_before_it_installed_anything_ends_on_the_page(self):
+        """Review 2026-11-29: an update runs as a procd service of one run, so a record of another boot is no update at
+        work. The page and LuCI said 「正在升级」 after one, and refused another try, until 20 minutes after its last
+        record; on a clock started from its last saved time (an hour old at worst) longer still."""
+        status = self.root / 'state/update-status.json'
+        update.save(status, {'phase': 'downloading', 'message': '正在下载 2026.11.1，共 60 MB', 'progress': 0.4,
+                             'at': int(time.time()) + 600, 'boot': 'before'})
+        self.boot('before')
+        self.assertTrue(update.running(self.root))
+        self.boot('now')
+        self.assertFalse(update.running(self.root), 'no update outlives its boot')
+        text = update.recover(self.root, say=lambda _: None, version='2026.10.25', run_apk=lambda files: self.fail('nothing to add'))
+        self.assertIn('unfinished', text)
+        record = update.read(status)
+        self.assertEqual((record['phase'], record['message']), ('failed', '升级因断电或重启中断'))
+        self.assertIsNone(update.recover(self.root, say=lambda _: None, version='2026.10.25'), 'said once')
+
+    def test_an_install_cut_after_it_went_in_says_what_runs_now(self):
+        self.boot('now')
+        update.save(self.root / 'state/update-status.json', {'phase': 'verifying', 'message': '正在确认新版本运行正常',
+                                                             'at': int(time.time()), 'boot': 'before'})
+        self.journal(phase='installing', target='2026.11.1', previous='2026.10.25', previous_files=[str(self.previous)])
+        update.recover(self.root, say=lambda _: None, version='2026.11.1', run_apk=lambda files: self.fail('no rollback'))
+        record = update.read(self.root / 'state/update-status.json')
+        self.assertEqual((record['phase'], record['message'], record['version']), ('done', '已升级到 2026.11.1', '2026.11.1'))
+
+    def test_a_rolled_back_install_keeps_its_own_words(self):
+        self.boot('now')
+        update.save(self.root / 'state/update-status.json', {'phase': 'installing', 'message': '正在安装',
+                                                             'at': int(time.time()), 'boot': 'before'})
+        self.journal(phase='installing', target='2026.11.1', previous='2026.10.25', previous_files=[str(self.previous)])
+        update.recover(self.root, say=lambda _: None, version='2026.10.25', run_apk=lambda files: True)
+        self.assertEqual(update.read(self.root / 'state/update-status.json')['message'], '上次升级到 2026.11.1 时断电，已退回 2026.10.25')
+
+    def test_the_install_at_work_keeps_its_record(self):
+        """The package's postinst restarts the service in the middle of an install: the same boot, the install's own
+        record. A record of 1.6.10 and before carries no boot and keeps the 20 minutes."""
+        self.boot('now')
+        for record in ({'phase': 'verifying', 'message': '正在确认新版本运行正常', 'at': int(time.time()), 'boot': 'now'},
+                       {'phase': 'installing', 'message': '正在安装', 'at': int(time.time())}):
+            update.save(self.root / 'state/update-status.json', record)
+            self.journal(phase='installing', target='2026.11.1', previous='2026.10.25', previous_files=[str(self.previous)])
+            update.recover(self.root, say=lambda _: None, version='2026.11.1', run_apk=lambda files: self.fail('no rollback'))
+            self.assertEqual(update.read(self.root / 'state/update-status.json'), record)
+            self.assertTrue(update.running(self.root))
+
     def test_missing_cache_is_reported_not_crashed(self):
         self.previous.unlink()
         self.journal(phase='restoring', target='2026.11.1', previous='2026.10.25', previous_files=[str(self.previous)])
@@ -914,6 +966,7 @@ class LaunchTests(unittest.TestCase):
             calls = []
             with patch.object(update, 'run', lambda *a, timeout=30: calls.append(a) or subprocess.CompletedProcess(a, 0, '', '')):
                 self.assertIn('已开始升级', update.launch(root, True))
+                self.assertEqual(update.read(root / 'state/update-status.json')['boot'], update.this_boot())
                 # A procd service for this run over ubus: no init script that installing a package would start.
                 self.assertEqual([c[:4] for c in calls], [('ubus', 'call', 'service', 'delete'), ('ubus', 'call', 'service', 'set')])
                 service = json.loads(calls[1][4])
