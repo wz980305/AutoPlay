@@ -1,12 +1,8 @@
 """Never trust a clock earlier than the last one seen (reliability_audit #10)."""
-import json
-import os
 from pathlib import Path
 import sys
 import tempfile
-import time
 import unittest
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/onecloud'))
 import clock_floor

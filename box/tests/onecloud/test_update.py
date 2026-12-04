@@ -1,5 +1,4 @@
 """Online update: signed manifest, downloads from GitHub or a mirror, guards, apk plan, rollback (update.py)."""
-import functools
 import hashlib
 import http.server
 import io

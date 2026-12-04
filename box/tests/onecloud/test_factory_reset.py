@@ -1,10 +1,7 @@
 """Factory reset: secure wipe of the box's own data (reliability_audit #24)."""
-import json
-import os
 from pathlib import Path
 import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 

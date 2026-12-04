@@ -299,6 +299,30 @@ class LogMirrorTests(unittest.TestCase):
             self.assertIn('size limit reached', text)
             self.assertLess(len(text), 100)
 
+    def test_a_long_ram_log_begins_again_once_copied(self):
+        # Review 2026-12-04: a RAM log grew for as long as its child ran, long after its copy had stopped.
+        receiver = self.run / 'receiver.log'
+        mirror = diagnostics.LogMirror(self.root, self.run, 'abcdef0123456789')
+        mirror.directory.mkdir()
+        offsets, handles = {}, {}
+        with patch.object(diagnostics, 'RUN_LOG_MAX', 30):
+            with receiver.open('a') as log:
+                log.write('line one\nline two\n')
+            mirror.cycle(offsets, handles)
+            self.assertEqual(receiver.read_text(), 'line one\nline two\n')   # short: left alone
+            with receiver.open('a') as log:
+                log.write('line three\nline four\npart')
+            mirror.cycle(offsets, handles)
+            self.assertEqual(receiver.stat().st_size, 0)
+            self.assertEqual(offsets['receiver.log'][1], 0)
+            with receiver.open('a') as log:   # its child appends (platform.start)
+                log.write('line five\n')
+            mirror.cycle(offsets, handles)
+        copy = (mirror.directory / 'receiver.log').read_text()
+        self.assertEqual(copy, 'line one\nline two\nline three\nline four\npart\nline five\n')
+        self.assertEqual(receiver.read_text(), 'line five\n')
+        self.assertEqual(diagnostics.RUN_LOG_MAX, 2_000_000)
+
     def test_old_boots_are_pruned(self):
         for index in range(12):
             (self.root / f'boot{index:02d}').mkdir()
@@ -318,6 +342,91 @@ class LogMirrorTests(unittest.TestCase):
             self.assertEqual(diagnostics.net_counters(),
                              {'tcp_out': 500, 'tcp_retrans': 7, 'udp_in': 900, 'udp_rcvbuf_err': 3})
 
+
+
+class StationEventTests(unittest.TestCase):
+    """Review 2026-12-04: the samples showed the iPhone gone, not when it went or why."""
+
+    PHONE, CAR = '02:00:00:00:00:a4', '02:00:00:00:00:b7'
+
+    def setUp(self):
+        self.records, self.dump, self.syslog = [], '', ''
+        self.ok = True
+        log = Mock(append=self.records.append)
+        self.platform = Mock(ap_interface='wlan0', neighbours=lambda: {
+            self.PHONE: {'ip': '100.96.0.150', 'name': 'iPhone'}, self.CAR: {'ip': '100.96.0.151'}})
+        self.events = diagnostics.StationEvents(log, self.platform, phone=lambda: '100.96.0.150', run=self.commands)
+
+    def commands(self, argv, **kwargs):
+        if argv[0] == 'iw':
+            self.assertEqual(argv[1:], ['dev', 'wlan0', 'station', 'dump'])
+            return Mock(returncode=0 if self.ok else 1, stdout=self.dump)
+        self.assertEqual(argv[0], 'logread')
+        return Mock(returncode=0, stdout=self.syslog)
+
+    def stations(self, *macs):
+        self.dump = ''.join(f'Station {mac} (on wlan0)\n\tinactive time:\t10 ms\n' for mac in macs)
+
+    def test_joins_and_leaves_are_recorded_as_they_happen(self):
+        self.stations(self.CAR)
+        self.events.look()
+        self.assertEqual(self.records, [], 'the first look only learns who is there')
+        self.stations(self.CAR, self.PHONE.upper())
+        self.events.look()
+        self.assertEqual(len(self.records), 1)
+        joined = self.records[0]
+        self.assertEqual({k: joined[k] for k in ('event', 'change', 'peer', 'ip', 'name', 'is')},
+                         {'event': 'wifi', 'change': 'join', 'peer': '00:a4', 'ip': '100.96.0.150', 'name': 'iPhone',
+                          'is': 'phone'})
+        self.assertIsInstance(joined['uptime'], float)
+        self.assertNotIn('syslog', joined)
+        self.events.look()
+        self.assertEqual(len(self.records), 1, 'nothing changed')
+        self.stations(self.PHONE)
+        self.events.look()
+        self.assertEqual((self.records[1]['change'], self.records[1]['peer'], self.records[1].get('is')),
+                         ('leave', '00:b7', None))
+        self.assertNotIn('syslog', self.records[1], 'only the phone has its system log lines kept')
+
+    def test_the_phones_leave_keeps_what_the_system_log_says_about_it(self):
+        self.stations(self.PHONE)
+        self.events.look()
+        noise = [f'Thu Dec  4 10:00:{i:02d} 2026 kern.warn kernel: [sprdwl] rx noise {i}' for i in range(30)]
+        about = [f'Thu Dec  4 10:01:{i:02d} 2026 daemon.info hostapd: wlan0: STA 02:00:00:00:00:A4 IEEE 802.11: '
+                 f'disassociated (reason {i})' for i in range(14)]
+        about.append('Thu Dec  4 10:01:59 2026 kern.info kernel: sta 02-00-00-00-00-a4 deauth by 02:00:00:00:00:10 '
+                     + 'x' * 300)
+        self.syslog = '\n'.join(noise + about) + '\n'
+        self.stations()
+        self.events.look()
+        left = self.records[-1]
+        self.assertEqual((left['change'], left['is']), ('leave', 'phone'))
+        self.assertEqual(len(left['syslog']), diagnostics.LEAVE_LINES)
+        self.assertIn('STA ..00:a4 IEEE 802.11: disassociated (reason 13)', left['syslog'][-2])
+        self.assertTrue(left['syslog'][-1].endswith('x' * 10))
+        self.assertIn('sta ..00:a4 deauth by ..00:10', left['syslog'][-1])
+        self.assertLessEqual(max(map(len, left['syslog'])), diagnostics.LEAVE_LINE_CHARS)
+        self.assertFalse([line for line in left['syslog'] if '02:00:00' in line], 'MAC addresses are cut')
+
+    def test_a_list_that_cannot_be_read_changes_nothing(self):
+        self.stations(self.PHONE)
+        self.events.look()
+        self.ok = False
+        self.stations()
+        self.events.look()
+        self.assertEqual(self.records, [])
+        self.ok = True
+        self.stations(self.PHONE)
+        self.events.look()
+        self.assertEqual(self.records, [], 'still there: no leave and no join')
+        self.platform.ap_interface = ''
+        self.stations()
+        self.events.look()
+        self.assertEqual(self.records, [])
+
+    def test_short_macs(self):
+        self.assertEqual(diagnostics.short_macs('a 02:00:00:00:00:A4 b 02-00-00-00-00-b7 c 12:34'),
+                         'a ..00:a4 b ..00:b7 c 12:34')
 
 
 class LagTests(unittest.TestCase):

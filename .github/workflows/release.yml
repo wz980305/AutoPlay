@@ -3,9 +3,12 @@
 # push to main / pull request / manual run: the test suites, then every release artifact is built with
 #   box/scripts/release.sh (receiver, viewer, bundle, OpenWrt packages, manifest) and kept as a workflow artifact
 #   for 14 days. Nothing is signed or published.
-# push of a tag vX.Y.Z: the same, then release.sh --publish signs the manifest and SHA256SUMS with the Ed25519
-#   release key in the AUTOPLAY_RELEASE_KEY secret (its public half ships in the autoplay package) and creates
-#   the Release "vX.Y.Z" with every file. Boxes see it at the next daily check.
+# push of a tag vX.Y.Z: the same, then the publish job takes that build's files, checks them against their checksums,
+#   and release.sh --publish-built signs the manifest and SHA256SUMS with the Ed25519 release key in the
+#   AUTOPLAY_RELEASE_KEY secret (its public half ships in the autoplay package) and creates the Release "vX.Y.Z"
+#   with every file. Boxes see it at the next daily check.
+#   The key is only in the publish job, which runs no build tool (review 2026-12-04): Gradle, npm, pip and the
+#   OpenWrt SDK container run in the build job, which has neither the key nor write access to the repository.
 # manual run with `tag` set: builds and publishes that existing tag with THIS workflow (the one on the branch the
 #   run is started from), for a tag whose own run failed in the workflow itself (v1.3.1: the umask below).
 name: release
@@ -27,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { ref: "${{ inputs.tag || github.ref }}" }
+        with: { ref: "${{ inputs.tag || github.ref }}", persist-credentials: false }
       - uses: actions/setup-python@v5
         with: { python-version: '3.12' }
       - uses: actions/setup-node@v4
@@ -67,14 +70,13 @@ jobs:
   build:
     needs: test
     runs-on: ubuntu-latest
-    permissions:
-      contents: write   # the Release (tags only; a branch run never publishes)
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     env:
       VERSION: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name || '') }}
-      PUBLISH: ${{ (inputs.tag != '' && inputs.tag != null) || startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@v4
-        with: { ref: "${{ inputs.tag || github.ref }}" }
+        with: { ref: "${{ inputs.tag || github.ref }}", persist-credentials: false }
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: '21' }
       - uses: actions/setup-node@v4
@@ -87,21 +89,8 @@ jobs:
           if [ -n "$VERSION" ]; then v=${VERSION#v}; else v=$(sed -n 's/^PKG_VERSION:=//p' openwrt/autoplay/Makefile); fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "building AutoPlay $v (${GITHUB_REF})"
-      - name: build everything (not published)
-        if: ${{ env.PUBLISH != 'true' }}
+      - name: build everything (never signed here)
         run: sh box/scripts/release.sh "${{ steps.version.outputs.version }}" out/release
-      - name: build, sign and publish the Release
-        if: ${{ env.PUBLISH == 'true' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          AUTOPLAY_RELEASE_KEY: ${{ secrets.AUTOPLAY_RELEASE_KEY }}
-        run: |
-          [ -n "$AUTOPLAY_RELEASE_KEY" ] || { echo "the AUTOPLAY_RELEASE_KEY secret is not set: docs/RELEASE.md" >&2; exit 1; }
-          # Owner-only for the key file alone: a umask left on for release.sh made the copies it hands the OpenWrt
-          # SDK container unreadable there (v1.3.1's first two runs failed in build-packages.sh).
-          (umask 077; printf '%s\n' "$AUTOPLAY_RELEASE_KEY" > "$RUNNER_TEMP/release.key")
-          AUTOPLAY_RELEASE_KEY_FILE="$RUNNER_TEMP/release.key" sh box/scripts/release.sh "${{ steps.version.outputs.version }}" out/release --publish
-          rm -f "$RUNNER_TEMP/release.key"
       - name: keep the build output
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -113,3 +102,27 @@ jobs:
             out/release/notes.md
           if-no-files-found: ignore
           retention-days: 14
+  publish:
+    needs: build
+    if: ${{ (inputs.tag != '' && inputs.tag != null) || startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the Release
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.tag || github.ref }}", persist-credentials: false }
+      - uses: actions/download-artifact@v4
+        with:
+          name: autoplay-${{ needs.build.outputs.version }}
+          path: out/release
+      - name: check, sign and publish the Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTOPLAY_RELEASE_KEY: ${{ secrets.AUTOPLAY_RELEASE_KEY }}
+        run: |
+          [ -n "$AUTOPLAY_RELEASE_KEY" ] || { echo "the AUTOPLAY_RELEASE_KEY secret is not set: docs/RELEASE.md" >&2; exit 1; }
+          # Owner-only for the key file alone (v1.3.1: a umask left on for release.sh broke the build it then ran).
+          (umask 077; printf '%s\n' "$AUTOPLAY_RELEASE_KEY" > "$RUNNER_TEMP/release.key")
+          AUTOPLAY_RELEASE_KEY_FILE="$RUNNER_TEMP/release.key" \
+            sh box/scripts/release.sh "${{ needs.build.outputs.version }}" out/release --publish-built
+          rm -f "$RUNNER_TEMP/release.key"

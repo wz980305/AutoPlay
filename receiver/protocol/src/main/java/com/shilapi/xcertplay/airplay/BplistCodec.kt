@@ -10,6 +10,16 @@ package com.shilapi.xcertplay.airplay
 object BplistCodec {
     private val magic = "bplist00".toByteArray(Charsets.US_ASCII)
 
+    /**
+     * How far a peer's plist may lead the decoder (AutoPlay review 2026-12-04). A count, an offset or a reference taken
+     * on trust made it allocate gigabytes, a list that held itself recursed until the stack overflowed, and a few
+     * objects referenced many times over unfolded into millions. OutOfMemoryError and StackOverflowError are not
+     * Exceptions: they escaped every catch around a request. CarPlay's plists hold some hundred objects a few levels
+     * deep. Every failure is an IllegalArgumentException.
+     */
+    private const val MAX_DEPTH = 32
+    private const val MAX_OBJECTS_READ = 100_000
+
     fun decode(bytes: ByteArray): Any? {
         require(bytes.size >= 40) { "bplist: too short" }
         require(bytes.copyOfRange(0, magic.size).contentEquals(magic)) { "bplist: bad magic" }
@@ -17,15 +27,29 @@ object BplistCodec {
         val trailer = bytes.size - 32
         val offsetSize = bytes[trailer + 6].toInt() and 0xff
         val refSize = bytes[trailer + 7].toInt() and 0xff
-        val numObjects = readBigEndianLong(bytes, (trailer + 8).toLong(), 8).toInt()
-        val topObject = readBigEndianLong(bytes, (trailer + 16).toLong(), 8).toInt()
+        require(offsetSize in 1..8 && refSize in 1..8) { "bplist: bad trailer sizes" }
+        val numObjects = readBigEndianLong(bytes, (trailer + 8).toLong(), 8)
+        val topObject = readBigEndianLong(bytes, (trailer + 16).toLong(), 8)
         val offsetTable = readBigEndianLong(bytes, (trailer + 24).toLong(), 8)
+        // The objects lie between the header and the offset table, at least one byte each; the table holds
+        // offsetSize bytes for each of them and ends before the trailer.
+        require(offsetTable in magic.size.toLong()..trailer.toLong()) { "bplist: bad offset table" }
+        require(numObjects in 1..(offsetTable - magic.size) && numObjects * offsetSize <= trailer - offsetTable) {
+            "bplist: bad object count"
+        }
+        require(topObject in 0 until numObjects) { "bplist: bad top object" }
 
-        val offsets = LongArray(numObjects)
+        val offsets = LongArray(numObjects.toInt())
         for (index in offsets.indices) {
             offsets[index] = readBigEndianLong(bytes, offsetTable + index.toLong() * offsetSize, offsetSize)
+            require(offsets[index] in magic.size.toLong() until offsetTable) { "bplist: bad object offset" }
         }
-        return readObject(bytes, offsets, refSize, topObject)
+        val reader = Reader(bytes, offsets, refSize, offsetTable.toInt())
+        return try {
+            reader.read(topObject.toInt(), 0)
+        } catch (error: IndexOutOfBoundsException) {
+            throw IllegalArgumentException("bplist: truncated", error)
+        }
     }
 
     fun encode(root: Any?): ByteArray {
@@ -109,75 +133,90 @@ object BplistCodec {
         return concatBytes(*parts.toTypedArray())
     }
 
-    private fun readObject(bytes: ByteArray, offsets: LongArray, refSize: Int, index: Int): Any? {
-        var position = offsets[index].toInt()
-        val markerByte = bytes[position].toInt() and 0xff
-        val type = markerByte ushr 4
-        val nibble = markerByte and 0x0f
-        position++
+    /** One decode: the objects before [end], at most [MAX_DEPTH] levels and [MAX_OBJECTS_READ] reads. */
+    private class Reader(val bytes: ByteArray, val offsets: LongArray, val refSize: Int, val end: Int) {
+        private var reads = 0
 
-        fun readCount(): Int {
-            if (nibble != 0x0f) return nibble
-            val sizeMarker = bytes[position].toInt() and 0xff
+        fun read(index: Int, depth: Int): Any? {
+            require(index in offsets.indices) { "bplist: bad reference $index" }
+            require(depth <= MAX_DEPTH) { "bplist: nested deeper than $MAX_DEPTH" }
+            require(++reads <= MAX_OBJECTS_READ) { "bplist: more than $MAX_OBJECTS_READ objects" }
+            var position = offsets[index].toInt()
+            val markerByte = bytes[position].toInt() and 0xff
+            val type = markerByte ushr 4
+            val nibble = markerByte and 0x0f
             position++
-            val intBytes = 1 shl (sizeMarker and 0x0f)
-            val count = readBigEndianLong(bytes, position.toLong(), intBytes).toInt()
-            position += intBytes
-            return count
-        }
 
-        return when (type) {
-            0x0 -> when (nibble) {
-                0x08 -> false
-                0x09 -> true
-                else -> throw IllegalArgumentException("bplist: unsupported primitive 0x0$nibble")
-            }
-            0x1 -> {
-                val size = 1 shl nibble
-                readBigEndianLong(bytes, position.toLong(), size)
-            }
-            0x2 -> {
-                val size = 1 shl nibble
-                when (size) {
-                    4 -> Float.fromBits(readBigEndianLong(bytes, position.toLong(), size).toInt())
-                    8 -> Double.fromBits(readBigEndianLong(bytes, position.toLong(), size))
-                    else -> throw IllegalArgumentException("bplist: unsupported real size $size")
+            /** A count of [unit]-byte items that must fit before [end]. */
+            fun readCount(unit: Int): Int {
+                var count = nibble.toLong()
+                if (nibble == 0x0f) {
+                    val sizeMarker = bytes[position].toInt() and 0xff
+                    require(sizeMarker ushr 4 == 0x1 && sizeMarker and 0x0f <= 3) { "bplist: bad count" }
+                    val intBytes = 1 shl (sizeMarker and 0x0f)
+                    count = readBigEndianLong(bytes, (position + 1).toLong(), intBytes)
+                    position += 1 + intBytes
                 }
+                require(count >= 0 && count <= (end - position) / unit) { "bplist: count $count past the end" }
+                return count.toInt()
             }
-            0x4 -> {
-                val count = readCount()
-                bytes.copyOfRange(position, position + count)
-            }
-            0x5 -> {
-                val count = readCount()
-                String(bytes, position, count, Charsets.US_ASCII)
-            }
-            0x6 -> {
-                val count = readCount()
-                String(bytes, position, count * 2, Charsets.UTF_16BE)
-            }
-            0xa -> {
-                val count = readCount()
-                val array = ArrayList<Any?>(count)
-                for (i in 0 until count) {
-                    val reference = readBigEndianLong(bytes, position + i.toLong() * refSize, refSize).toInt()
-                    array.add(readObject(bytes, offsets, refSize, reference))
+
+            return when (type) {
+                0x0 -> when (nibble) {
+                    0x08 -> false
+                    0x09 -> true
+                    else -> throw IllegalArgumentException("bplist: unsupported primitive 0x0$nibble")
                 }
-                array
-            }
-            0xd -> {
-                val count = readCount()
-                val dict = LinkedHashMap<String, Any?>(count)
-                for (i in 0 until count) {
-                    val keyReference = readBigEndianLong(bytes, position + i.toLong() * refSize, refSize).toInt()
-                    val valueReference =
-                        readBigEndianLong(bytes, position + (count + i).toLong() * refSize, refSize).toInt()
-                    dict[readObject(bytes, offsets, refSize, keyReference).toString()] =
-                        readObject(bytes, offsets, refSize, valueReference)
+                0x1 -> {
+                    require(nibble <= 4) { "bplist: bad integer size" }
+                    val size = 1 shl nibble
+                    require(size <= end - position) { "bplist: integer past the end" }
+                    readBigEndianLong(bytes, position.toLong(), size)
                 }
-                dict
+                0x2 -> {
+                    val size = 1 shl nibble
+                    require(size <= end - position) { "bplist: real past the end" }
+                    when (size) {
+                        4 -> Float.fromBits(readBigEndianLong(bytes, position.toLong(), size).toInt())
+                        8 -> Double.fromBits(readBigEndianLong(bytes, position.toLong(), size))
+                        else -> throw IllegalArgumentException("bplist: unsupported real size $size")
+                    }
+                }
+                0x4 -> {
+                    val count = readCount(1)
+                    bytes.copyOfRange(position, position + count)
+                }
+                0x5 -> {
+                    val count = readCount(1)
+                    String(bytes, position, count, Charsets.US_ASCII)
+                }
+                0x6 -> {
+                    val count = readCount(2)
+                    String(bytes, position, count * 2, Charsets.UTF_16BE)
+                }
+                0xa -> {
+                    val count = readCount(refSize)
+                    val array = ArrayList<Any?>(count)
+                    for (i in 0 until count) {
+                        val reference = readBigEndianLong(bytes, position + i.toLong() * refSize, refSize)
+                        array.add(read(reference.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), depth + 1))
+                    }
+                    array
+                }
+                0xd -> {
+                    val count = readCount(2 * refSize)
+                    val dict = LinkedHashMap<String, Any?>(count)
+                    for (i in 0 until count) {
+                        val keyReference = readBigEndianLong(bytes, position + i.toLong() * refSize, refSize)
+                        val valueReference =
+                            readBigEndianLong(bytes, position + (count + i).toLong() * refSize, refSize)
+                        dict[read(keyReference.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), depth + 1).toString()] =
+                            read(valueReference.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), depth + 1)
+                    }
+                    dict
+                }
+                else -> throw IllegalArgumentException("bplist: unsupported object type 0x${type.toString(16)}")
             }
-            else -> throw IllegalArgumentException("bplist: unsupported object type 0x${type.toString(16)}")
         }
     }
 

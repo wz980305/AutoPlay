@@ -112,6 +112,8 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
     @Volatile private var lastPeer: String? = null
     /** One invitation for the owner of a session that dropped by itself (1.4.1, WirelessSessionRecovery). */
     private val sessionRecovery = WirelessSessionRecovery()
+    /** Whether that owner is still on the box's Wi-Fi while its session looks alive (StationWatch). */
+    private val stationWatch = StationWatch(StationWatch.fromEnvironment())
 
     /** duckAudio / unduckAudio commands seen, for the log. */
     private val ducks = java.util.concurrent.atomic.AtomicLong(0)
@@ -277,6 +279,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
             quickRetriesLeft = 0
             lastPeer = session.host
             presenceLearned = false
+            stationWatch.watch(session.host)
             hub.setSessionState(true, null)
         }
 
@@ -284,6 +287,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
             log.info("CarPlay session ended peer={}", session.host)
             if (activeSession !== session) return
             activeSession = null
+            stationWatch.watch(null)
             if (presenceHelper != null) presence("idle")
             // A session the receiver closed itself to apply a new display is already being re-invited;
             // flagging it as ended made the supervisor start a second invitation that cut off the first
@@ -650,6 +654,13 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
                     if (activeSession != null) {
                         lastBootstrapAt = now
                         absentChecks = 0
+                        if (stationWatch.gone()) {
+                            // Left the Wi-Fi: end the session now rather than when its keepalive gives up (~12 s
+                            // more), so that the one invitation back (WirelessSessionRecovery) goes out at once.
+                            log.info("the iPhone (Wi-Fi ..{}) left the access point {} checks ago: ending its session",
+                                stationWatch.address?.takeLast(5), StationWatch.MISSES)
+                            runCatching { activeSession?.close() }
+                        }
                         continue
                     }
                     if (presenceHelper == null) {

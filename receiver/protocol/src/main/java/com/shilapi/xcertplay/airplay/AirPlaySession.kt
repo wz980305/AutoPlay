@@ -359,6 +359,10 @@ class AirPlaySession(
     }
 
     private fun handle(request: RtspMessage.Request): RtspMessage.Response {
+        if (!pairVerify.isVerified && needsPairing(request.method, request.path)) {
+            Log.w(TAG, "airplay ${request.method} ${request.path} before pair-verify: refused")
+            return RtspMessage.Response(status = 470)
+        }
         when (request.method) {
             "SETUP" -> return handleSetup(request)
             "RECORD" -> {
@@ -640,9 +644,9 @@ class AirPlaySession(
             prepareEventSocket(socket)
             debugLog("airplay event connection accepted from ${socket.remoteSocketAddress} noDelay=${socket.tcpNoDelay}")
             eventSocket = socket
-            val shared = pairVerify.shared
+            val shared = pairVerify.shared?.takeIf { pairVerify.isVerified }
             if (shared == null) {
-                Log.e(TAG, "airplay event rejected: pair-verify shared secret unavailable")
+                Log.e(TAG, "airplay event rejected: pair-verify not completed")
                 safeClose(socket)
                 close()
                 return
@@ -745,6 +749,18 @@ class AirPlaySession(
         const val EVENT_READY_POLL_MILLIS = 25L
         const val NANOS_PER_MILLISECOND = 1_000_000L
     }
+}
+
+/**
+ * What a session may ask only once pair-verify has proved a controller this receiver paired with (AutoPlay review
+ * 2026-12-04): setting up and starting it, and driving it. An iPhone always verifies first, after which the control
+ * channel is encrypted; before, SETUP and RECORD were answered on the plain channel too, and the event channel took
+ * keys from a pair-verify whose controller had not been checked yet (its shared secret exists from the first step).
+ */
+internal fun needsPairing(method: String, path: String): Boolean {
+    val lower = path.lowercase()
+    return method == "SETUP" || method == "RECORD" ||
+        (method == "POST" && (lower.endsWith("/command") || lower.endsWith("/feedback")))
 }
 
 /**

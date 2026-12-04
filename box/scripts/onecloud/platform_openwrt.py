@@ -272,15 +272,23 @@ class OpenWrtPlatform:
         self.before_start = None
 
     boot_id = staticmethod(boot_id)
+    neighbours = staticmethod(neighbours)   # who each station is (diagnostics.StationEvents)
 
     def start(self, name, argv):
         """Start a child in its own session with its stdout/stderr in RUN/<name>.log, which begins again: what the
-        child before it left there is kept first (before_start)."""
+        child before it left there is kept first (before_start).
+
+        The child writes at the end of the file, wherever that is (O_APPEND): the log mirror empties a log it has
+        copied once it is long (diagnostics.RUN_LOG_MAX), and a child writing at its own offset would have gone on
+        past the end and left the beginning of the file a run of zero bytes."""
         if self.before_start:
             self.before_start(name)
-        with (self.run / (name + ".log")).open("w") as log:
+        log = os.open(self.run / (name + ".log"), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_APPEND, 0o644)
+        try:
             child = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log,
                                      stderr=subprocess.STDOUT, start_new_session=True)
+        finally:
+            os.close(log)
         self.children.append((name, child))
         return child
 

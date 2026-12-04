@@ -1,14 +1,12 @@
 """Per-component supervision (reliability_audit #1, #2, #4, #5): back-off, restart budgets, liveness strikes,
 Wi-Fi misses, the Bluetooth and receiver managers driven with a fake clock and fake children."""
 import ipaddress
-import json
 from pathlib import Path
 import sys
 import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/onecloud'))
 import supervision

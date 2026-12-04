@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import time
@@ -67,6 +66,25 @@ class ChildTests(unittest.TestCase):
         child.wait(5)
         self.assertEqual(seen, [('receiver', 'why the one before it ended\n')])
         self.assertEqual(log.read_text(), 'new run\n')
+
+    def test_a_child_writes_at_the_end_of_a_log_that_began_again(self):
+        # The log mirror empties a long log it has copied (diagnostics.RUN_LOG_MAX, review 2026-12-04). A child
+        # writing at its own offset went on past the end, and the log began with a run of zero bytes.
+        log, go_on = Path(self.tmp.name) / 'receiver.log', Path(self.tmp.name) / 'go-on'
+        child = self.platform.start('receiver', [sys.executable, '-c', (
+            'import os, sys, time\n'
+            'print("x" * 1000, flush=True)\n'
+            'while not os.path.exists(sys.argv[1]): time.sleep(0.02)\n'
+            'print("after", flush=True)\n'), str(go_on)])
+        self.addCleanup(self.platform.stop_all)
+        for _ in range(250):
+            if log.stat().st_size >= 1001:
+                break
+            time.sleep(0.02)
+        os.truncate(log, 0)
+        go_on.touch()
+        child.wait(5)
+        self.assertEqual(log.read_bytes(), b'after\n')
 
     def test_forget_child_drops_an_exited_child(self):
         child = self.platform.start('x', [sys.executable, '-c', 'pass'])

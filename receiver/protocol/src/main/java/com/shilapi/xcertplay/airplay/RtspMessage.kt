@@ -26,20 +26,40 @@ object RtspMessage {
 
     data class Parsed(val messages: List<Request>, val rest: ByteArray)
 
+    /** A message no CarPlay peer sends: the connection that carries it is closed (AirPlaySession). */
+    class FramingException(message: String) : java.io.IOException(message)
+
+    /**
+     * The largest header block and body a message may have (AutoPlay review 2026-12-04). Before, a peer that never
+     * ended its headers, or announced a body of gigabytes, made the session buffer without end, and a Content-Length
+     * near 2^31 overflowed the body's end. The iPhone's own messages are bplists of a few kB.
+     */
+    const val MAX_HEAD = 64 * 1024
+    const val MAX_BODY = 4 * 1024 * 1024
+
     private val headerEnd = "\r\n\r\n".toByteArray(Charsets.US_ASCII)
     private val statusText = mapOf(
         200 to "OK",
         400 to "Bad Request",
         404 to "Not Found",
+        470 to "Connection Authorization Required",
         500 to "Internal Server Error",
     )
 
-    /** Parses as many complete messages as are buffered, retaining any partial remainder. */
+    /**
+     * Parses as many complete messages as are buffered, retaining any partial remainder. Throws [FramingException]
+     * for a header block over [MAX_HEAD] or a Content-Length that is not a number up to [MAX_BODY].
+     */
     fun parseMessages(buffer: ByteArray): Parsed {
         val messages = ArrayList<Request>()
         var offset = 0
         while (offset < buffer.size) {
-            val headerEndIndex = indexOf(buffer, headerEnd, offset) ?: break
+            val headerEndIndex = indexOf(buffer, headerEnd, offset)
+            if (headerEndIndex == null) {
+                if (buffer.size - offset > MAX_HEAD) throw FramingException("header over $MAX_HEAD bytes")
+                break
+            }
+            if (headerEndIndex - offset > MAX_HEAD) throw FramingException("header over $MAX_HEAD bytes")
             val headerText = String(buffer, offset, headerEndIndex - offset, Charsets.US_ASCII)
             val lines = headerText.split("\r\n")
             if (lines.isEmpty()) {
@@ -55,7 +75,10 @@ object RtspMessage {
                     line.substring(separator + 1).trim()
             }
             val bodyStart = headerEndIndex + headerEnd.size
-            val contentLength = headers["content-length"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+            val contentLength = headers["content-length"]?.let { value ->
+                value.toLongOrNull()?.takeIf { it in 0..MAX_BODY.toLong() }?.toInt()
+                    ?: throw FramingException("Content-Length ${value.take(24)} is not 0..$MAX_BODY")
+            } ?: 0
             val bodyEnd = bodyStart + contentLength
             if (bodyEnd > buffer.size) break
             messages.add(

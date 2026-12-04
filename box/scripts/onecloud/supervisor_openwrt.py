@@ -81,6 +81,7 @@ RECHECK_EVERY = 10      # seconds between looks at the Wi-Fi handed to the iPhon
 TICK = 2                # seconds between child polls
 STATUS_FILE = RUN / "status.json"
 WAN_UP_FILE = RUN / "wan-up"       # touched by the hotplug scripts (openwrt/autoplay/files/hotplug-*)
+AP_FILE = RUN / "ap-interface"     # the access point the iPhone joins, for the receiver (name_access_point)
 HCI = Path("/sys/class/bluetooth/hci0")
 
 
@@ -278,6 +279,20 @@ def page_entries(name, host, viewer, bare):
     return [f"https://{name}{port}/", f"https://{host}{port}/"]
 
 
+def name_access_point(network, path=None):
+    """Tell the receiver which access point the iPhone joins, once the Wi-Fi is up: it ends a session whose iPhone
+    has left it (StationWatch, review 2026-12-04). A file, read at each session's start: the receiver is started
+    before the Wi-Fi is up and is kept when the live Wi-Fi is the one it was started for."""
+    path = path or AP_FILE
+    try:
+        if network.get("ifname"):
+            path.write_text(network["ifname"] + "\n")
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass   # the receiver then leaves the session to its keepalive
+
+
 def plan_of(network):
     """What the receiver depends on: a change in any of these restarts it."""
     return (network["ssid"], network["key"], network["security"], network["channel"], str(network["address"].ip))
@@ -291,6 +306,7 @@ def receiver_command(root, network, handoff_file, viewer, idle_release, wireless
             "--hotspot", str(handoff_file), "--interface", network["device"], "--web-host", "0.0.0.0",
             "--java", JAVA, "--settings-port", str(SETTINGS_PORT), "--viewer-port", str(viewer),
             "--idle-release", str(idle_release), "--tesla"] \
+        + ["--ap-interface-file", str(AP_FILE)] \
         + ([] if wireless else ["--no-wireless"]) + (["--bind-wait", "120"] if wait else [])
 
 
@@ -787,6 +803,7 @@ def main():
         mark(f"Wi-Fi {network['ssid']} up on channel {network['channel']}")
         address = network["address"]
         platform.interface, platform.ap_interface = network["device"], network["ifname"]
+        name_access_point(network)
         host = str(address.ip)
         base_warning = "；".join(x for x in (lan_warning(address), channel_warning(network["channel"])) if x)
         if base_warning:

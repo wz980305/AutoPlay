@@ -523,7 +523,10 @@ class WebHub(
             }
             get("/{path...}") {
                 val relative = call.request.uri.substringBefore('?').trimStart('/').ifEmpty { "index.html" }
-                if (relative == ACCESS_FILE) {
+                val resolved = webRoot.resolve(relative).normalize()
+                // Whatever the spelling: /receiver-access.json/ and /x/../receiver-access.json name the same file, and
+                // were served to anyone (review 2026-12-04).
+                if (resolved == webRoot.resolve(ACCESS_FILE).normalize()) {
                     // The viewer token for pages on this network: only to this box's own page, never cached.
                     val file = webRoot.resolve(ACCESS_FILE)
                     if (!call.fromOwnPage() || !Files.isRegularFile(file)) {
@@ -535,7 +538,6 @@ class WebHub(
                     call.respondText(Files.readString(file), io.ktor.http.ContentType.Application.Json)
                     return@get
                 }
-                val resolved = webRoot.resolve(relative).normalize()
                 val file = if (resolved.startsWith(webRoot) && Files.isRegularFile(resolved)) resolved else webRoot.resolve("index.html")
                 if (!Files.isRegularFile(file)) {
                     call.respondText(

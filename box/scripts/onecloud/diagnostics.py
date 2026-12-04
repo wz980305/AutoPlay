@@ -35,7 +35,9 @@ KEEP = re.compile(r"viewer stats|Receive: (video|audio)|session (active|ended)|d
                   r"|resource ownership|audio (un)?duckAudio"
                   # 1.6.10: the iPhone's call, Siri and navigation states, logged with the ownership (2026-11-22:
                   # sound gone after a call, and the record could not say when the call had ended).
-                  r"|CarPlay app states")
+                  r"|CarPlay app states"
+                  # Review 2026-12-04: the receiver ends a session whose iPhone has left the Wi-Fi (StationWatch).
+                  r"|left the access point")
 LINE_CHARS = 300
 # The page's own report is the longest line and its end is what explains a frozen picture (stalls, lag, revived,
 # location); cut at 300 it ended in the middle of "height" (1.4.3).
@@ -90,13 +92,18 @@ class LogTail:
 LOG_BOOTS = 8                 # boots whose logs are kept
 LOG_FILE_MAX = 5_000_000      # per mirrored file and boot: a 5 MB persisted tail (reliability_audit #11)
 MIRROR_INTERVAL = 60          # the RAM logs (/var/run, tmpfs) are the ring; the SD card sees them once a minute
+# A RAM log the mirror has copied this far begins again (review 2026-12-04). Until then each one grew for as long as
+# its child ran: a receiver up for a long drive filled RAM with a log whose copy on the card had stopped at
+# LOG_FILE_MAX anyway. What readers of the RAM logs look for is in their last lines (log_tail, helper_reason).
+RUN_LOG_MAX = 2_000_000
 ERROR_LINE = re.compile(r"\b(ERROR|fatal|Traceback|exited with|hs_err|OutOfMemory)\b")
 
 
 class LogMirror:
     """Logs that survive a power cut: every /var/run/autoplay/*.log (the supervisor, the receiver, the Bluetooth
     helper; tmpfs is the RAM ring) appended to root/<boot>/ and fsynced once a minute, when a child is started again
-    (renew: what the one before it wrote last), and at shutdown; at most LOG_FILE_MAX per file and boot. Offsets are
+    (renew: what the one before it wrote last), and at shutdown; at most LOG_FILE_MAX per file and boot. A RAM log
+    copied up to RUN_LOG_MAX is emptied, so that it begins again (its writers append: platform.start). Offsets are
     kept beside them, so a supervisor restart within the same boot neither repeats nor skips lines (2026-10-12: every
     drive's logs were lost on power-off; 2026-10-20: a 5 s fsync of 40 MB files wore the SD card).
     """
@@ -164,6 +171,15 @@ class LogMirror:
                     offset += end
                     if ERROR_LINE.search(data[:end].decode(errors="replace")):
                         urgent = True
+            if offset >= RUN_LOG_MAX:
+                # Copied: the log begins again, with whatever came in since the read above copied first.
+                with path.open("rb") as log:
+                    log.seek(offset)
+                    rest = log.read(4_000_000)
+                    os.truncate(path, 0)
+                if rest:
+                    self.append(key, rest if rest.endswith(b"\n") else rest + b"\n", handles)
+                offset = 0
             offsets[key] = (stat.st_ino, offset)
         for fd in handles.values():
             os.fsync(fd)
@@ -358,6 +374,69 @@ def ping_targets(state: Path, networks=None):
     return targets
 
 
+STATION_EVERY = 2     # s between looks at the access point's station list
+LEAVE_LINES = 12      # the system log's lines about a phone that left, at most
+LEAVE_LINE_CHARS = 200
+MAC = re.compile(r"\b(?:[0-9a-fA-F]{2}[:-]){4}([0-9a-fA-F]{2}[:-][0-9a-fA-F]{2})\b")
+
+
+def short_macs(text):
+    """Every MAC address in text cut to its last two bytes, as the samples name stations."""
+    return MAC.sub(lambda match: ".." + match.group(1).lower().replace("-", ":"), text)
+
+
+class StationEvents:
+    """Who joins and leaves the box's Wi-Fi, when it happens (review 2026-12-04). The samples, ~12 s apart, showed
+    the iPhone gone, not when it went or why (the drives of 2026-11-29). Now each join and leave is a line of its own,
+    and for the phone's leave, what the system log says about its address: hostapd's disassociation or
+    deauthentication and its reason, if the Wi-Fi driver's flood has not pushed it out yet. MAC addresses keep their
+    last two bytes only."""
+
+    def __init__(self, log, platform, phone=lambda: None, run=subprocess.run):
+        self.log, self.platform, self.phone, self.run = log, platform, phone, run
+        self.present = None   # the stations at the last look; None before the first
+        self.known = {}       # MAC -> {"ip", "name"}, kept from while each station was there
+
+    def stations(self, interface):
+        try:
+            out = self.run(["iw", "dev", interface, "station", "dump"], capture_output=True, text=True, timeout=3)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        if out.returncode != 0:
+            return None
+        return {block.split()[0].lower() for block in re.split(r"^Station ", out.stdout, flags=re.M)[1:]
+                if block.split()}
+
+    def syslog(self, mac):
+        try:
+            out = self.run(["logread", "-l", "1000"], capture_output=True, text=True, timeout=3).stdout
+        except (OSError, subprocess.SubprocessError):
+            return []
+        lines = [line for line in out.splitlines() if mac in line.lower() or mac.replace(":", "-") in line.lower()]
+        return [short_macs(line.strip())[:LEAVE_LINE_CHARS] for line in lines[-LEAVE_LINES:]]
+
+    def look(self):
+        interface = self.platform.ap_interface
+        now = self.stations(interface) if interface else None
+        if now is None:
+            return   # not readable: nothing is known to have changed
+        if self.present is None or now != self.present:
+            self.known.update(self.platform.neighbours())
+        if self.present is not None and now != self.present:
+            phone = self.phone()
+            for change, macs in (("leave", self.present - now), ("join", now - self.present)):
+                for mac in sorted(macs):
+                    known = self.known.get(mac, {})
+                    record = {"event": "wifi", "change": change, "uptime": round(time.monotonic(), 1),
+                              "peer": mac[-5:], **known}
+                    if phone and known.get("ip") == phone:
+                        record["is"] = "phone"
+                        if change == "leave":
+                            record["syslog"] = self.syslog(mac)
+                    self.log.append(record)
+        self.present = now
+
+
 def keep(lines, limit=MAX_LINES):
     kept = [line.strip()[:VIEWER_CHARS if "viewer stats" in line else LINE_CHARS] for line in lines if KEEP.search(line)]
     return kept[-limit:]
@@ -401,3 +480,14 @@ def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=
                 print(f"diagnostics skipped: {type(error).__name__}", flush=True)
 
     threading.Thread(target=loop, name="diagnostics", daemon=True).start()
+
+    events = StationEvents(log, platform, phone=lambda: ping_targets(state).get("phone") if state is not None else None)
+
+    def watch_stations():
+        while not stopped.wait(STATION_EVERY):
+            try:
+                events.look()
+            except Exception as error:   # diagnostics must never take the service down
+                print(f"station events skipped: {type(error).__name__}", flush=True)
+
+    threading.Thread(target=watch_stations, name="station-events", daemon=True).start()

@@ -3,7 +3,6 @@ factory-reset page."""
 import json
 import re
 import urllib.parse
-import os
 from pathlib import Path
 import sys
 import tempfile
@@ -15,7 +14,6 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/onecloud'))
-import factory_reset
 import update
 from settings_page import SettingsPage, host_allowed
 from status_model import Status, DOMAINS, read
@@ -46,7 +44,6 @@ class StatusModelTests(unittest.TestCase):
             path = Path(tmp) / "status.json"
             status = Status(path, clock=lambda: 5, home="http://x/")
             status.write()
-            first = path.stat().st_mtime_ns
             status["warning"] = "w"
             self.assertEqual(status.get("warning"), "w")
             self.assertIn("warning", status)

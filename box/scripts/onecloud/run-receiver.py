@@ -121,6 +121,9 @@ def main():
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--bind", required=True)
     parser.add_argument("--interface", required=True)
+    parser.add_argument("--ap-interface-file", default="",
+                        help="file naming the access point the iPhone joins, written once the Wi-Fi is up: the "
+                             "receiver ends a session whose iPhone has left it")
     parser.add_argument("--channel", type=int, required=True, help="AP channel; may not be up yet")
     parser.add_argument("--hotspot", type=Path, required=True, help="JSON {ssid, passphrase} of the Wi-Fi handed to the iPhone")
     parser.add_argument("--bind-wait", type=int, default=0,
@@ -187,6 +190,8 @@ def main():
                CARPLAY_PRESENCE_STATE=str(state / "phone-presence.json"))
     if args.web_host:
         env["CARPLAY_WEB_HOST"] = args.web_host
+    if args.ap_interface_file:
+        env["CARPLAY_AP_INTERFACE_FILE"] = args.ap_interface_file   # StationWatch (review 2026-12-04)
     if args.bind_wait:
         env["CARPLAY_BIND_WAIT_MS"] = str(args.bind_wait * 1000)
     env["CARPLAY_IDLE_RELEASE_SECONDS"] = str(max(0, args.idle_release))

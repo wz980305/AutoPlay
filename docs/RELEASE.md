@@ -32,7 +32,7 @@
 
 1. 代码、测试、文档就绪；版本号在五处一致（`receiver/build.gradle.kts`、`receiver/server/.../Main.kt` 的兜底串、`receiver/web/package.json`（和 lock）、`openwrt/autoplay/Makefile` 的 `PKG_VERSION`、`openwrt/luci-app-autoplay/Makefile` 的 `autoplay (>=…)`）；`CHANGELOG.md` 有 `## [X.Y.Z]` 小节——它就是盒子设置页上显示的"这一版改了什么"。`box/scripts/release.sh` 的第 1 步检查这些。
 2. 推到 `main`。工作流 `.github/workflows/release.yml` 对每次推送跑全部测试并**完整构建**（接收端 Gradle、网页、程序包、五个架构的 JRE 包、清单），但不签名、不发布；产物作为 workflow artifact 保留 14 天，可以下载来手动装。构建失败就在这里看到。
-3. 打标签 `vX.Y.Z` 并推送（GitHub Desktop：History → 右键该提交 → Create Tag… → Push origin）。同一个工作流再跑一遍，最后一步 `release.sh --publish` 用 secret 里的私钥签清单和 SHA256SUMS、用仓库里的公钥反验一次（secret 和公钥不配就失败）、`gh release create` 把所有文件挂上去。
+3. 打标签 `vX.Y.Z` 并推送（GitHub Desktop：History → 右键该提交 → Create Tag… → Push origin）。同一个工作流再跑一遍：build 作业照常构建（没有私钥），之后 publish 作业取这次构建的产物，`release.sh --publish-built` 核对每个文件的哈希、用这棵树重做说明和清单，用 secret 里的私钥签清单和 SHA256SUMS、用仓库里的公钥反验一次（secret 和公钥不配就失败）、`gh release create` 把所有文件挂上去。私钥只在 publish 作业里，它不跑 Gradle、npm、pip 和 Docker（2026-12-04 审查）。
 4. 看 Actions 页面绿了，Release 页面有 14 个文件。盒子在下一次每日检查（开机 2 分钟后一次，之后每 24 小时）时显示"有新版本"，车主在设置页或 LuCI 点「立即升级」。
 
 在自己电脑上做同样的事（需要 JDK 21、Node、Docker、`gh`）：
@@ -40,6 +40,8 @@
 ```sh
 sh box/scripts/release.sh 1.7.0                       # 只构建到 out/release-1.7.0，不发布
 AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.7.0 --publish
+# 已经构建好的（例如 Actions 里下载的 artifact，解到 out/release-1.7.0）：只核对、签名、发布，不再构建
+AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.7.0 out/release-1.7.0 --publish-built
 ```
 
 ## 四、盒子那边发生什么

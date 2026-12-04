@@ -410,8 +410,19 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(command[command.index("--java") + 1], supervisor_openwrt.JAVA)
         self.assertIn("--no-wireless", receiver_command(Path("/x"), network, Path("/h"), 18443, 300, wireless=False))
         self.assertIn("--bind-wait", receiver_command(Path("/x"), network, Path("/h"), 18443, 300, wait=True))
+        # The access point the iPhone joins is named in a file once the Wi-Fi is up (StationWatch).
+        self.assertEqual(command[command.index("--ap-interface-file") + 1], "/var/run/autoplay/ap-interface")
         # No audio route any more (1.3.0): run-receiver.py itself passes the Bluetooth flags to the JVM.
         self.assertNotIn("--audio-route-navigation", command)
+
+    def test_the_receiver_learns_the_access_point_once_the_wifi_is_up(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "ap-interface"
+            supervisor_openwrt.name_access_point({"ifname": "wlan0"}, path)
+            self.assertEqual(path.read_text(), "wlan0\n")
+            supervisor_openwrt.name_access_point({"ifname": ""}, path)   # not known: no stale name
+            self.assertFalse(path.exists())
+            supervisor_openwrt.name_access_point({"ifname": "wlan0"}, Path(tmp) / "gone" / "ap-interface")   # no error
 
     def test_uci_options_override_defaults_and_unknown_keys_are_ignored(self):
         config = read_config("autoplay.main=autoplay\nautoplay.main.viewer_port='19000'\nautoplay.main.wifi='wwan'\n")

@@ -18,6 +18,15 @@ var callServiceList = rpc.declare({
 	expect: { '': {} }
 });
 
+// The CarPlay screen: by the own name once one is set, as its certificate is for that name (review 2026-12-04: the
+// button opened this router's address, which the certificate does not cover), else by the address LuCI was opened
+// with. Always with the page's port, which answers whether or not the name's port 443 leads to the page.
+function screenAddress(own, host, viewer) {
+	var name = own && typeof own.name == 'string' && own.name.length <= 253 &&
+		/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i.test(own.name) ? own.name : null;
+	return 'https://' + (name || host) + ':' + viewer + '/';
+}
+
 function running(services) {
 	var instances = (services && services.autoplay && services.autoplay.instances) || {};
 	return Object.keys(instances).some(function(name) { return instances[name].running; });
@@ -62,7 +71,7 @@ return view.extend({
 		o.cfgvalue = function() {
 			return '<a class="btn cbi-button cbi-button-action" target="_blank" href="http://' + host + ':' + port + '/">' +
 				_('Add iPhone') + '</a> ' +
-				'<a class="btn cbi-button" target="_blank" href="https://' + host + ':' + viewer + '/">' +
+				'<a id="autoplay-screen" class="btn cbi-button" target="_blank" href="' + screenAddress(null, host, viewer) + '">' +
 				_('CarPlay screen') + '</a>';
 		};
 
@@ -162,6 +171,7 @@ return view.extend({
 		return m.render().then(function(node) {
 			var warning = node.querySelector('#autoplay-network-warning');
 			var certificate = node.querySelector('#autoplay-certificate');
+			var screen = node.querySelector('#autoplay-screen');
 			function updateWarning() {
 				return L.resolveDefault(fs.read('/var/run/autoplay/network-status.json'), '').then(function(raw) {
 					var state;
@@ -174,6 +184,8 @@ return view.extend({
 				return L.resolveDefault(fs.read('/opt/autoplay/state/own-domain.json'), '').then(function(raw) {
 					var own;
 					try { own = JSON.parse(raw) || {}; } catch (e) { own = {}; }
+					if (screen)
+						screen.href = screenAddress(own, host, viewer);
 					if (!own.name)
 						certificate.textContent = _('No own name set.');
 					else

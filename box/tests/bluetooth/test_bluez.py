@@ -10,7 +10,6 @@ import tempfile
 import unittest
 
 from dbus_next import Message, MessageType, Variant
-from dbus_next.aio import MessageBus
 
 ROOT = Path(__file__).resolve().parents[2]
 ENTRY = ROOT / 'linux/bt-bridge/bridge.py'

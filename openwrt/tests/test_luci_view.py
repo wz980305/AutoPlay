@@ -33,6 +33,23 @@ class LuciViewTests(unittest.TestCase):
         result = subprocess.run(["node", "--check", str(VIEW)], capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stderr[-800:])
 
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_the_screen_button_opens_the_own_name_once_there_is_one(self):
+        # Review 2026-12-04: it opened the router's address, whose certificate is not the name's.
+        script = VIEW.read_text()
+        start = script.index("function screenAddress(")
+        source = script[start:script.index("\n}\n", start) + 3]
+        cases = [None, {}, {"name": "mycar.duckdns.org", "phase": "ready"}, {"name": "car.example.com"},
+                 {"name": "javascript:alert(1)//x.com"}, {"name": "bad name.com"}, {"name": 42}]
+        program = source + "\n" + "".join(
+            f"console.log(screenAddress({__import__('json').dumps(case)}, '100.96.0.1', '18443'));\n" for case in cases)
+        result = subprocess.run(["node", "-e", program], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr[-800:])
+        self.assertEqual(result.stdout.splitlines(), [
+            "https://100.96.0.1:18443/", "https://100.96.0.1:18443/", "https://mycar.duckdns.org:18443/",
+            "https://car.example.com:18443/", "https://100.96.0.1:18443/", "https://100.96.0.1:18443/",
+            "https://100.96.0.1:18443/"])
+
     def test_every_text_has_its_translation(self):
         shown, translated = texts(VIEW.read_text()), msgids(PO.read_text())
         self.assertTrue(shown)

@@ -67,4 +67,32 @@ class StaticAssetsTest {
             assertEquals("", cacheControl("/assets/index-1a2b3c.js"))
         } finally { server.stop(0,1000); scope.cancel() }
     }
+
+    /** Review 2026-12-04: the token file is the own page's only, by whatever path it is asked for. */
+    @Test fun theTokenFileGoesToTheOwnPageOnlyHoweverItIsSpelled() {
+        val dir = temporary.root.toPath()
+        Files.writeString(dir.resolve("index.html"), "<!doctype html>page")
+        Files.writeString(dir.resolve(WebHub.ACCESS_FILE), """{"token":"secret-token"}""")
+        val scope = CoroutineScope(Dispatchers.Default)
+        val hub = WebHub(ServerConfig(identityDir=dir,stateDir=dir), DisplayState(640,480,30,100), scope)
+        val server = embeddedServer(Netty,port=0,host="127.0.0.1") { hub.install(this,dir) }.start(false)
+        try {
+            val port = runBlocking { server.engine.resolvedConnectors().first().port }
+            fun get(path: String, site: String?): HttpResponse<String> = HttpClient.newHttpClient().send(
+                HttpRequest.newBuilder(URI("http://127.0.0.1:$port$path")).GET()
+                    .apply { if (site != null) header("Sec-Fetch-Site", site) }.build(),
+                HttpResponse.BodyHandlers.ofString(),
+            )
+            for (path in listOf("/receiver-access.json", "/receiver-access.json/", "/x/../receiver-access.json",
+                "/./receiver-access.json", "//receiver-access.json", "/receiver-access.json?x=1")) {
+                val response = get(path, "cross-site")
+                assertEquals(path, 403, response.statusCode())
+                assertFalse(path, response.body().contains("secret-token"))
+            }
+            val own = get("/receiver-access.json", "same-origin")
+            assertEquals(200, own.statusCode())
+            assertTrue(own.body().contains("secret-token"))
+            assertEquals("no-store", own.headers().firstValue("Cache-Control").orElse(""))
+        } finally { server.stop(0,1000); scope.cancel() }
+    }
 }

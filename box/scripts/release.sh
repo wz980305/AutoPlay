@@ -4,6 +4,9 @@
 #   sh box/scripts/release.sh VERSION [OUT_DIR]                # build + check; nothing leaves this machine
 #   AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key \
 #   sh box/scripts/release.sh VERSION [OUT_DIR] --publish      # ... then sign and `gh release create vVERSION`
+#   AUTOPLAY_RELEASE_KEY_FILE=... \
+#   sh box/scripts/release.sh VERSION OUT_DIR --publish-built  # sign and publish what a build without the key left
+#                                                              # in OUT_DIR: steps 1, 6 and 7 (the workflow's publish job)
 #
 # Steps (each also runnable by hand; the release workflow runs the same script):
 #   1. the version in the tree must be VERSION everywhere (receiver, web, OpenWrt package);
@@ -14,17 +17,22 @@
 #   6. manifest: box/scripts/make-update-manifest.py with this version's CHANGELOG section as the notes;
 #   7. --publish: sign autoplay-update.json and SHA256SUMS with the Ed25519 release key, verify both against the
 #      public key the box ships (box/scripts/onecloud/update-key.pem), create the GitHub Release with every file.
+# --publish-built checks the files against their checksums instead of building them, and makes the notes and the
+# manifest again from this tree: the build that ran without the key supplies the files and nothing else.
 # OUT_DIR (default out/release-VERSION) ends up as:
 #   autoplay/autoplay-bundle-VERSION.tar, autoplay/autoplay-update.json[.sig], openwrt/*.apk, openwrt/SHA256SUMS[.sig]
 set -eu
-version=${1:?Usage: release.sh VERSION [OUT_DIR] [--publish]}
+version=${1:?Usage: release.sh VERSION [OUT_DIR] [--publish | --publish-built]}
 shift
 out=""
 publish=no
+built=no
 for arg in "$@"; do
     case "$arg" in
         --publish) publish=yes ;;
-        --no-publish) publish=no ;;
+        --publish-built) publish=yes; built=yes ;;
+        --no-publish) publish=no; built=no ;;
+        -*) echo "release.sh: unknown option $arg" >&2; exit 2 ;;
         *) out=$arg ;;
     esac
 done
@@ -44,31 +52,50 @@ check "openwrt/luci-app-autoplay/Makefile depends" "$(sed -n 's/^LUCI_EXTRA_DEPE
 grep -q "^## \[$version\]" "$repo/CHANGELOG.md" || { echo "   CHANGELOG.md has no '## [$version]' section" >&2; fail=1; }
 [ "$fail" = 0 ] || exit 1
 
-say "2. receiver (Gradle)"
-(cd "$repo/receiver" && sh ./gradlew --no-daemon --console=plain -q build :server:installDist)
-set -- "$repo"/receiver/server/build/install/server/lib/server-*.jar
-[ "$#" = 1 ] && [ -s "$1" ] || { echo "   expected one server jar, found: $*" >&2; exit 1; }
+# 6, for both ways: the notes are this version's CHANGELOG section (heading line excluded), the same text the box
+# shows; the manifest names every package and the bundle with its hash.
+manifest() {
+    say "6. update manifest"
+    awk -v v="$version" '/^## \[/{p=($0 ~ "^## \\[" v "\\]")} p' "$repo/CHANGELOG.md" | sed '1d' > "$out/notes.md"
+    python3 "$repo/box/scripts/make-update-manifest.py" "$version" "$out/notes.md" "$out"
+    python3 "$repo/box/scripts/make-update-manifest.py" --check "$out/autoplay/autoplay-update.json" "$out/openwrt/SHA256SUMS" \
+        "$out/autoplay/autoplay-bundle-$version.tar.sha256" "$version"
+}
 
-say "3. web viewer (npm)"
-(cd "$repo/receiver/web" && npm ci --no-audit --no-fund --silent && npm run -s build)
-# The page tells its own version by its entry script's name (1.6.7, src/fresh.ts): the built page must name it.
-node "$repo/receiver/web/scripts/check-dist.mjs" "$repo/receiver/web/dist"
+if [ "$built" = yes ]; then
+    say "2-5. the files built without the key, in $out"
+    [ -s "$out/autoplay/autoplay-bundle-$version.tar.sha256" ] && [ -s "$out/openwrt/SHA256SUMS" ] \
+        || { echo "   no build of $version in $out" >&2; exit 1; }
+    (cd "$out/autoplay" && sha256sum -c --strict "autoplay-bundle-$version.tar.sha256")
+    (cd "$out/openwrt" && sha256sum -c --strict SHA256SUMS)
+    # Nothing is published that the signed checksums do not name.
+    for file in "$out"/openwrt/*.apk; do
+        name=$(basename "$file")
+        awk -v f="$name" '$2 == f {found = 1} END {exit !found}' "$out/openwrt/SHA256SUMS" \
+            || { echo "   $name is not in SHA256SUMS" >&2; exit 1; }
+    done
+    manifest
+else
+    say "2. receiver (Gradle)"
+    (cd "$repo/receiver" && sh ./gradlew --no-daemon --console=plain -q build :server:installDist)
+    set -- "$repo"/receiver/server/build/install/server/lib/server-*.jar
+    [ "$#" = 1 ] && [ -s "$1" ] || { echo "   expected one server jar, found: $*" >&2; exit 1; }
 
-say "4. program bundle"
-rm -rf "$out"
-mkdir -p "$out/autoplay" "$out/openwrt"
-AUTOPLAY_VERSION=$version sh "$repo/box/scripts/build-bundle.sh" "$out/autoplay/autoplay-bundle-$version.tar"
-(cd "$out/autoplay" && sha256sum "autoplay-bundle-$version.tar" > "autoplay-bundle-$version.tar.sha256")
+    say "3. web viewer (npm)"
+    (cd "$repo/receiver/web" && npm ci --no-audit --no-fund --silent && npm run -s build)
+    # The page tells its own version by its entry script's name (1.6.7, src/fresh.ts): the built page must name it.
+    node "$repo/receiver/web/scripts/check-dist.mjs" "$repo/receiver/web/dist"
 
-say "5. OpenWrt packages (Docker SDK)"
-sh "$repo/openwrt/scripts/build-packages.sh" "$out/openwrt" "$out/autoplay/autoplay-bundle-$version.tar"
+    say "4. program bundle"
+    rm -rf "$out"
+    mkdir -p "$out/autoplay" "$out/openwrt"
+    AUTOPLAY_VERSION=$version sh "$repo/box/scripts/build-bundle.sh" "$out/autoplay/autoplay-bundle-$version.tar"
+    (cd "$out/autoplay" && sha256sum "autoplay-bundle-$version.tar" > "autoplay-bundle-$version.tar.sha256")
 
-say "6. update manifest"
-# The notes are this version's CHANGELOG section (heading line excluded), the same text the box shows.
-awk -v v="$version" '/^## \[/{p=($0 ~ "^## \\[" v "\\]")} p' "$repo/CHANGELOG.md" | sed '1d' > "$out/notes.md"
-python3 "$repo/box/scripts/make-update-manifest.py" "$version" "$out/notes.md" "$out"
-python3 "$repo/box/scripts/make-update-manifest.py" --check "$out/autoplay/autoplay-update.json" "$out/openwrt/SHA256SUMS" \
-    "$out/autoplay/autoplay-bundle-$version.tar.sha256" "$version"
+    say "5. OpenWrt packages (Docker SDK)"
+    sh "$repo/openwrt/scripts/build-packages.sh" "$out/openwrt" "$out/autoplay/autoplay-bundle-$version.tar"
+    manifest
+fi
 
 if [ "$publish" != yes ]; then
     say "built, not published: $out"
