@@ -119,7 +119,7 @@ sh -n openwrt/autoplay/files/autoplay.init && sh -n box/scripts/build-bundle.sh
 
 10. 提示不让页面自己移动（1.7.0）：「AutoPlay」面板「常用」里在车机浏览器未允许位置时打开「车辆定位」，胶囊应浮在面板下方，面板里的分类和各行不动，6 秒后胶囊消失时也不动；「显示」里改帧率点「应用」，出现「已保存，正在重新连接 CarPlay」胶囊，「画质与兼容」一行之后不再自己上移；打开面板后马上选一个帧率，「应用」那一行应一直留着。等待画面在盒子断开时「AutoPlay 设置」一行变灰、不消失，下面「AutoPlay」一行不动。在升级的下载阶段拔掉盒子的电，开机后「AutoPlay 设置 → 更新」应马上显示「上次升级未完成」，「立即升级」可以再点（从 1.6.10 升 1.7.0 那一次还是旧做法，要等 20 分钟）。
 
-11. iPhone 离开热点（未发布，2026-12-04 审查）：开着 CarPlay 时让 iPhone 离开 F50 的热点（关掉 iPhone 的 Wi-Fi，或带着它走远），约 6 秒内接收端日志应出现 `left the access point 3 checks ago: ending its session`，随后是 `wireless session dropped; inviting its iPhone once`，CarPlay 应比以前早约 10 秒回来；诊断记录里有 `"event":"wifi","change":"leave"` 一行，`"is":"phone"` 的那行带着 `syslog`。开着 CarPlay 正常开车半小时，日志里不应出现这一行（出现了就是列表漏掉了还连着的 iPhone，ADR-25 的代价）。
+11. iPhone 离开热点（1.7.1）：开着 CarPlay 时让 iPhone 离开 F50 的热点（关掉 iPhone 的 Wi-Fi，或带着它走远），约 6 秒内接收端日志应出现 `left the access point 3 checks ago: ending its session`，随后是 `wireless session dropped; inviting its iPhone once`，CarPlay 应比以前早约 10 秒回来；诊断记录里有 `"event":"wifi","change":"leave"` 一行，`"is":"phone"` 的那行带着 `syslog`。开着 CarPlay 正常开车半小时，日志里不应出现这一行（出现了就是列表漏掉了还连着的 iPhone，ADR-25 的代价）。
 
 技术路径 §八的问题：
 
