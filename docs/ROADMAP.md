@@ -27,7 +27,7 @@
 | 第 1 周硬件配置项：A76 限频、去掉 `mali_kbase`、RPS 到大核、tmpfs 限额、`errors=remount-ro`、LED 关、CPU0 深度睡眠的 A/B 开关、`tcp_notsent_lowat` | 硬件审查 §五阶段 1、H1/H3/H5/H7/H9；WP6 | `harden.sh` 第 6–8 项、`autoplay-tune` |
 | 文档：架构（含状态模型）、构建、测试、特斯拉、安全、决策、署名；裁剪日志、未编译清单、状态模型说明 | — | `docs/`、`NOTICE.md`、`receiver/docs/`、`box/docs/` |
 
-## 一甲、0.1.1 → 1.7.1 已做
+## 一甲、0.1.1 → 1.7.2 已做
 
 | 版本 | 做了什么 | 在哪 |
 |---|---|---|
@@ -61,6 +61,7 @@
 | 1.6.10（11-22） | 全面审查后的修正（崩溃前的日志在子进程重启前抄完、100.96.0.2 和规则被清掉后补回、升级量对存储、对时网址不再问盒子自己、成功连接后不再提示重新添加、每 10 秒少做三件事、蓝牙桥和网络两组测试进 CI）；诊断记录记下通话、Siri、导航状态；Vite 8.3.8 | `diagnostics.LogMirror.renew`、`tesla_openwrt.OfflineChecks.keep`、`update.py`、`CarPlayModes.kt`、`release.yml` |
 | 1.7.0（11-29） | 两轮审查：一闪而过的提示浮在页面下方、页面不再自己移动（面板的胶囊、两行按时间消失的说明、「正在读取…」、选好的帧率被自动改回、等待画面让位和「AutoPlay 设置」一行）；手机上「更新」的角标；升级中途断电后不再一直「正在升级」；harden.sh 不在运行中的 AutoPlay 上挂 tmpfs | `capsule.ts`、`main.ts`、`style.css`、`settings_ui.py`、`update.recover`、`tools/f50/harden.sh`、`docs/UI-1.6.0.md` 第九节 |
 | 1.7.1（12-05） | 第三轮审查：iPhone 掉出热点约 6 秒内就请它回来（不等连接超时），诊断记录记下热点上的加入和离开；上游协议模块加固（pair-verify 之前不建会话、消息大小上限、bplist 的数量和层数检查）；投屏页令牌文件按解析后的路径保护；发布私钥只在不跑构建工具的 publish 作业里；内存日志 2 MB 后重来；LuCI「CarPlay 画面」按钮用域名 | `StationWatch`、`diagnostics.StationEvents`、`RtspMessage`、`BplistCodec`、`WebHub`、`release.sh --publish-built`、ADR-25 |
+| 1.7.2（12-06） | 1.7.1 实车记录的分析之后：升级没装上时分清「安装软件包时出错」和「新版本未能正常启动」，apk 的原话进状态文件的 detail、升级日志和诊断记录，每次安装的 apk 输出整份写到 `state/update-apk.log`；本次开机里正在进行的升级不再被重启的服务当成断电去退回；诊断记录记下升级的每一步和时钟的校正，不再写入蓝牙地址和热点名，警告带上其下的异常，没有 ss 时读内核的 TCP 表；启动器的端口探测不再记成一次会话结束 | `update.install_openwrt`、`update.recover`、`diagnostics.keep`、`diagnostics.kernel_tcp_stats`、`CarPlayServer.endIsSaid` |
 
 此前列在"下一步"而已经做掉的：信道不在 36–48 / 149–165 时告警（`supervisor_openwrt.channel_warning`）、无边框按视口判断（`main.ts`）、上游 B16 刷机/装机脚本与 SKILL.md 按 ADR-11 删除（2026-11-03）、探测页之外的 Tesla 检测。
 

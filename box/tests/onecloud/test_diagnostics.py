@@ -113,6 +113,63 @@ class DiagLogTests(unittest.TestCase):
             self.assertEqual(diagnostics.keep([line]), [line])
         self.assertEqual(diagnostics.keep(['1 [x] DEBUG playport - AirPlay command type=modesChanged params=resources']), [])
 
+    def test_addresses_and_the_hotspots_name_stay_out(self):
+        # 2026-12-05: every "wireless bootstrap" line brought the iPhone's and the box's whole Bluetooth addresses and
+        # the Wi-Fi's name into the download, which the Wi-Fi records of 1.7.1 already left out (1.7.2).
+        line = ('984 [wireless-bootstrap] INFO wireless - wireless bootstrap: iPhone=02:00:00:00:10:01 '
+                'hostBt=02:00:00:00:20:02 wifi=My Car Wi-Fi ch=149')
+        self.assertEqual(diagnostics.keep([line]), ['984 [wireless-bootstrap] INFO wireless - wireless bootstrap: '
+                                                    'iPhone=..10:01 hostBt=..20:02 wifi=- ch=149'])
+
+    def test_a_warning_brings_the_exception_written_under_it(self):
+        # 2026-12-01 and 2026-12-05: "TLS handshake failed:" and nothing more; the cause was on the next lines (1.7.2).
+        lines = ['23129812 [eventLoopGroupProxy-3-4] WARN io.netty.handler.ssl.ApplicationProtocolNegotiationHandler - '
+                 '[id: 0x2ac029ee, L:/192.0.2.1:18443 ! R:/192.0.2.7:49869] TLS handshake failed:',
+                 'io.netty.handler.codec.DecoderException: javax.net.ssl.SSLHandshakeException: Received fatal alert: '
+                 'certificate_unknown',
+                 '\tat io.netty.handler.codec.ByteToMessageDecoder.callDecode(ByteToMessageDecoder.java:500)',
+                 '\tat java.base/java.lang.Thread.run(Thread.java:1583)',
+                 'Caused by: javax.net.ssl.SSLHandshakeException: Received fatal alert: certificate_unknown',
+                 '\tat java.base/sun.security.ssl.Alert.createSSLException(Alert.java:131)',
+                 '\t... 17 more',
+                 '23129900 [x] INFO viewer - viewer stats client=1 fps=30']
+        kept = diagnostics.keep(lines)
+        self.assertEqual(len(kept), 2, 'the stack itself stays out')
+        self.assertTrue(kept[0].endswith(
+            'TLS handshake failed: | io.netty.handler.codec.DecoderException: javax.net.ssl.SSLHandshakeException: '
+            'Received fatal alert: certificate_unknown'), kept[0])
+        rooted = diagnostics.keep(['8 [x] ERROR y - setup failed', 'java.lang.IllegalStateException: no session',
+                                   '\tat a.b(C.java:1)', 'Caused by: java.io.EOFException: stream ended', '\tat d.e(F.java:2)'])
+        self.assertEqual(rooted, ['8 [x] ERROR y - setup failed | java.lang.IllegalStateException: no session '
+                                  '<- java.io.EOFException: stream ended'])
+        self.assertEqual(diagnostics.keep(['5 [x] WARN playport - tunneled iAP2 control failed: iAP2 link ended',
+                                           '6 [x] INFO playport - CarPlay session ended peer=1.2.3.4']),
+                         ['5 [x] WARN playport - tunneled iAP2 control failed: iAP2 link ended',
+                          '6 [x] INFO playport - CarPlay session ended peer=1.2.3.4'], 'no exception, nothing added')
+        plain = diagnostics.keep(['7 [x] WARN y - closed', 'java.nio.channels.ClosedChannelException'])
+        self.assertEqual(plain, ['7 [x] WARN y - closed | java.nio.channels.ClosedChannelException'])
+
+    def test_a_clock_that_is_set_says_when_and_by_how_much(self):
+        # 2026-12-05: a start line 6 h 23 min early, the box having started from its last saved time (1.7.2).
+        class Platform:
+            def boot_id(self): return 'abcdef0123'
+            def diagnostics(self): return {}
+        offsets = iter([1000.0, 1000.2, 1000.1, 24008.0])   # at the start, then one per round
+        stopped, log = threading.Event(), diagnostics.DiagLog(self.dir)
+        program = Path(self.tmp.name) / 'p'; program.mkdir()
+        with patch.object(diagnostics, 'clock_offset', lambda: next(offsets, 24008.1)):
+            diagnostics.start(stopped, log, Path(self.tmp.name) / 'none.log', Platform(), {'mode': 'openwrt'},
+                              interval=0.02, program=program)
+            for _ in range(300):
+                if len(log.text().splitlines()) >= 7:
+                    break
+                stopped.wait(0.02)
+            stopped.set()
+            time.sleep(0.1)   # the loop's last round ends under the same clock
+        clocks = [r for r in map(json.loads, log.text().splitlines()) if r.get('event') == 'clock']
+        self.assertEqual([c['moved'] for c in clocks], [23008])
+        self.assertIn('wall', clocks[0])
+
     def test_a_download_opens_with_the_release_and_the_clock(self):
         log = diagnostics.DiagLog(Path(self.tmp.name) / 'd')
         log.append({'uptime': 5})
@@ -429,6 +486,17 @@ class StationEventTests(unittest.TestCase):
                          'a ..00:a4 b ..00:b7 c 12:34')
 
 
+# /proc/net/tcp as a little-endian box prints it: 10.0.0.2:7000 and others with the phone at 10.0.0.5, a listener,
+# another peer and a connection in TIME_WAIT.
+TCP_TABLE = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0200000A:1B58 0500000A:C738 01 00000000:00000000 00:00000000 00000000     0        0 31337 1 0000000000000000 20 4 30 10 -1
+   1: 0200000A:A1B2 0500000A:C739 01 000005A8:00001000 01:00000014 00000002     0        0 31338 1 0000000000000000 45 4 30 7 5
+   2: 0200000A:46A3 0600000A:D000 01 00000010:00000000 00:00000000 00000000     0        0 31339 1 0000000000000000 20 4 30 10 -1
+   3: 00000000:1B58 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 31340 1 0000000000000000 100 0 0 10 0
+   4: 0200000A:1B58 0500000A:C740 06 00000000:00000000 03:00000F9A 00000000     0        0 0 3 0000000000000000
+"""
+
+
 class LagTests(unittest.TestCase):
     @patch('diagnostics.subprocess.run')
     def test_ping_burst_and_tcp_state(self, run):
@@ -459,7 +527,14 @@ class LagTests(unittest.TestCase):
                 patch('diagnostics.subprocess.run', return_value=Mock(stdout='', stderr='ping: bad address\nmore')):
             self.assertEqual(diagnostics.ping_stats('10.0.0.5'), {'error': 'ping: bad address'})
         with patch('diagnostics.subprocess.run', side_effect=FileNotFoundError):
-            self.assertEqual(diagnostics.tcp_stats('10.0.0.5'), 'no ss')
+            self.assertEqual(diagnostics.tcp_stats('10.0.0.5', table=TCP_TABLE)['n'], 2, 'no ss: the kernel table (1.7.2)')
+
+    def test_the_kernel_table_gives_the_worst_of_the_phones_connections(self):
+        # The F50 has no ss: all 1,356 samples of 2026-12-05 said "no ss" (1.7.2).
+        self.assertEqual(diagnostics.kernel_tcp_stats('10.0.0.5', TCP_TABLE),
+                         {'n': 2, 'rx': 4096, 'tx': 1448, 'rto': 450, 'retr': 2})
+        self.assertEqual(diagnostics.kernel_tcp_stats('10.0.0.9', TCP_TABLE), {'n': 0})
+        self.assertIsNone(diagnostics.kernel_tcp_stats('not an address', TCP_TABLE))
 
     @patch('diagnostics.subprocess.run')
     def test_phone_address_on_the_current_network(self, run):

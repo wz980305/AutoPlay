@@ -316,13 +316,14 @@ def ping_stats(address, count=5):
 _ping_interval = True
 
 
-def tcp_stats(address):
+def tcp_stats(address, table=None):
     """The receiver's TCP connections from the phone (AirPlay control, video, iAP2 tunnel), from
-    `ss -tin`: smoothed RTT, retransmissions and bytes received per connection."""
+    `ss -tin`: smoothed RTT, retransmissions and bytes received per connection. Where there is no ss (the F50's
+    OpenWrt: "no ss" in all 1,356 samples of 2026-12-05), the kernel's own table instead (kernel_tcp_stats)."""
     try:
         out = subprocess.run(["ss", "-tinH", "dst", address], capture_output=True, text=True, timeout=3).stdout
     except FileNotFoundError:
-        return "no ss"   # OpenWrt has it in the ss package only; 941 nulls did not say so (1.4.3)
+        return kernel_tcp_stats(address, table)
     except (OSError, subprocess.TimeoutExpired):
         return None
     connections = []
@@ -337,6 +338,42 @@ def tcp_stats(address):
                 entry[key] = float(match.group(1))
         connections.append(entry)
     return connections
+
+
+def kernel_tcp_stats(address, table=None):
+    """The box's established TCP connections with the phone from /proc/net/tcp, the worst of them in one small record
+    (1.7.2): {"n": connections, "rx": bytes the receiver has not read yet, "tx": bytes the phone has not acknowledged
+    yet, "rto": retransmission timeout in ms (200 on a clean link, more as round trips grow or vary), "retr":
+    retransmissions without an answer}. None when the table cannot be read."""
+    import socket
+    import struct
+    if table is None:
+        try:
+            table = Path("/proc/net/tcp").read_text()
+        except OSError:
+            return None
+    try:
+        # The kernel prints each address as the 32-bit number it holds, in this machine's byte order.
+        wanted = "%08X" % struct.unpack("=I", socket.inet_aton(address))[0]
+    except OSError:
+        return None
+    found = []
+    for line in table.splitlines()[1:]:
+        fields = line.split()
+        # sl local remote st tx_queue:rx_queue tr:when retrnsmt uid timeout inode ref sk rto ato qack cwnd ssthresh
+        if len(fields) < 10 or fields[3] != "01" or fields[2].split(":")[0] != wanted:   # 01: established
+            continue
+        tx, _, rx = fields[4].partition(":")
+        entry = {"rx": int(rx, 16), "tx": int(tx, 16), "retr": int(fields[6], 16)}
+        if len(fields) > 12 and fields[12].isdigit():
+            entry["rto"] = int(fields[12]) * 10   # clock ticks (USER_HZ 100)
+        found.append(entry)
+    worst = {"n": len(found)}
+    for key in ("rx", "tx", "rto", "retr"):
+        values = [entry[key] for entry in found if key in entry]
+        if values:
+            worst[key] = max(values)
+    return worst
 
 
 def local_networks():
@@ -437,9 +474,56 @@ class StationEvents:
         self.present = now
 
 
+# A warning or error of the receiver (slf4j-simple: "<ms> [thread] WARN logger - text"), and the first line of a Java
+# exception that the logger writes under it with its stack.
+WARNING = re.compile(r"^\d+ \[[^\]]*\] (WARN|ERROR) ")
+EXCEPTION = re.compile(r"^(?:Caused by: )?[\w$]+(?:\.[\w$]+)+(?:Exception|Error|Throwable)\b")
+STACK = re.compile(r"^\s+at |^\s*\.\.\. \d+ (?:more|common frames omitted)|^Caused by: |^\s+Suppressed: ")
+CAUSE_CHARS = 240
+# The hotspot's name in the receiver's "wireless bootstrap: iPhone=… hostBt=… wifi=<name> ch=<n>" line.
+HOTSPOT_NAME = re.compile(r"\bwifi=.*?(?= ch=\d|$)")
+
+
+def exception_under(lines, index):
+    """The exception the receiver wrote under the line at index, as "Exception: message", with its root cause
+    ("<- Cause: message") when that says more; None when no stack follows. The TLS handshake warnings of 2026-12-01
+    and 2026-12-05 ended in "failed:", their cause being on the next lines, which were not kept."""
+    following = lines[index + 1:index + 1 + 80]
+    if not following or not EXCEPTION.match(following[0].strip()):
+        return None
+    first, root = following[0].strip(), None
+    for line in following[1:]:
+        if not STACK.match(line):
+            break
+        if line.startswith("Caused by: "):
+            root = line[len("Caused by: "):].strip()
+    return first + (f" <- {root}" if root and root not in first else "")
+
+
 def keep(lines, limit=MAX_LINES):
-    kept = [line.strip()[:VIEWER_CHARS if "viewer stats" in line else LINE_CHARS] for line in lines if KEEP.search(line)]
+    """The receiver's lines worth keeping (KEEP), cut short. A warning or error takes the exception written under it
+    along (exception_under). MAC addresses keep their last two bytes and the hotspot's name is left out (1.7.2): the
+    "wireless bootstrap" line brought the iPhone's and the box's whole Bluetooth addresses and the Wi-Fi's name into
+    every download, which the Wi-Fi records of 1.7.1 already left out."""
+    kept = []
+    for index, line in enumerate(lines):
+        if not KEEP.search(line):
+            continue
+        text = line.strip()[:VIEWER_CHARS if "viewer stats" in line else LINE_CHARS]
+        if WARNING.match(line.strip()):
+            cause = exception_under(lines, index)
+            if cause:
+                text += " | " + cause[:CAUSE_CHARS]
+        kept.append(HOTSPOT_NAME.sub("wifi=-", short_macs(text)))
     return kept[-limit:]
+
+
+CLOCK_STEP = 30   # s: a change of the wall clock against the uptime that gets a line of its own
+
+
+def clock_offset():
+    """The wall clock minus the uptime: steady while the clock only runs, a step when it is set."""
+    return time.time() - time.monotonic()
 
 
 def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=INTERVAL, state: Path = None,
@@ -450,11 +534,20 @@ def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=
     log.append({"event": "start", "wall": round(time.time()), "uptime": round(time.monotonic(), 1),
                 "boot": platform.boot_id()[:8], "version": update.bundled_version(program)})
 
-    said = {}
+    said = {"clock": clock_offset()}
 
     def loop():
         while not stopped.wait(interval):
             try:
+                # The box has no clock battery: it starts from its last saved time (saved hourly) and is set once it
+                # reaches NTP or a web server. The "wall" of a start line is then early, by 6 h 23 min on 2026-12-05,
+                # and the receiver's line stamps (ms since its start by the wall clock) jump by as much. A line says
+                # when the clock moved and by how much, so both can be put right (1.7.2).
+                offset = clock_offset()
+                if abs(offset - said["clock"]) > CLOCK_STEP:
+                    log.append({"event": "clock", "uptime": round(time.monotonic(), 1), "wall": round(time.time()),
+                                "moved": round(offset - said["clock"])})
+                said["clock"] = offset
                 record = {"uptime": round(time.monotonic(), 1), "mode": status.get("mode")}
                 # Only when it changes (1.4.3): the same sentence 941 times was a tenth of the file.
                 car = {key: status[key] for key in ("tesla_offline", "tesla_internet", "tesla_dns_log") if key in status}

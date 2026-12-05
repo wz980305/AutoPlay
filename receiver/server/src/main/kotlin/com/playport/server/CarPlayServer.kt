@@ -23,6 +23,7 @@ import com.shilapi.xcertplay.iap2.session.Iap2Session
 import java.io.Closeable
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.nio.file.Files
@@ -97,6 +98,8 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
     val mfi: MfiAuthenticator by lazy { MfiIdentity.load(config) }
 
     @Volatile private var activeSession: AirPlaySession? = null
+    /** The session that went live (onSessionActive). activeSession is set at accept, before it does. */
+    @Volatile private var liveSession: AirPlaySession? = null
     @Volatile private var serverSocket: ServerSocket? = null
     @Volatile private var advertiser: ServiceAdvertiser? = null
     @Volatile private var wireless: WirelessBootstrap? = null
@@ -271,6 +274,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         override fun onSessionActive(session: AirPlaySession) {
             log.info("CarPlay session active peer={}", session.host)
             activeSession = session
+            liveSession = session
             if (presenceHelper != null) sessionRecovery.active(selectedPhone)
             bootInvite = false
             invitedPhone = null
@@ -284,7 +288,14 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         }
 
         override fun onSessionEnded(session: AirPlaySession) {
-            log.info("CarPlay session ended peer={}", session.host)
+            val wasLive = liveSession === session
+            if (wasLive) liveSession = null
+            // The launcher waits for the AirPlay port by connecting to it from this box itself at every start
+            // (Launcher.awaitAirPlay). That connection never goes live and is no CarPlay session; it was logged as one
+            // that ended, and read so in the diagnostics (2026-12-05). Only the line changes (1.7.2): what follows is
+            // the same for it as before.
+            if (endIsSaid(wasLive, session.host)) log.info("CarPlay session ended peer={}", session.host)
+            else log.debug("AirPlay port probe from {} closed before going live", session.host)
             if (activeSession !== session) return
             activeSession = null
             stationWatch.watch(null)
@@ -925,3 +936,14 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         }
     }
 }
+
+/** Whether a session's end gets the "CarPlay session ended" line: every session that went live, and every other
+ *  connection but the launcher's wait for the AirPlay port from this box itself (1.7.2). */
+internal fun endIsSaid(wentLive: Boolean, host: String): Boolean = wentLive || !fromThisBox(host)
+
+/** Whether [host] (a connection's address) is one of this machine's own: the launcher waits for the AirPlay port by
+ *  connecting to it from there at every start (Launcher.awaitAirPlay). */
+internal fun fromThisBox(host: String): Boolean = host.isNotBlank() && runCatching {
+    val address = InetAddress.getByName(host)   // always a literal here (Socket.inetAddress.hostAddress): no lookup
+    address.isLoopbackAddress || address.isAnyLocalAddress || NetworkInterface.getByInetAddress(address) != null
+}.getOrDefault(false)

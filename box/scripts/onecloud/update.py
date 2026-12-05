@@ -80,11 +80,18 @@ BACKUP = "autoplay-update-backup.tar.gz"   # beside the program directory: the o
 CACHE = "autoplay-update-cache"            # beside the program directory: the previous packages, until the next boot proves the new ones
 NEEDED_FREE = 200 << 20                    # bytes free beside the program directory before an update starts
 JOURNAL = "state/update-journal.json"      # what an install is doing, for recovery at the next supervisor start (reliability_audit #8)
+APK_LOG = "state/update-apk.log"           # everything apk said during the last install, whole (1.7.2)
+APK_SAID_CHARS = 300                       # of apk's errors in the status file, the journal and the diagnostics
 STATUS_FILE = Path("/var/run/autoplay/status.json")   # the supervisor's status (status_model.py): the health check reads it
 
 
 class UpdateError(Exception):
-    """Why an update stops, in words for the owner (Chinese, shown on the page)."""
+    """Why an update stops, in words for the owner (Chinese, shown on the page). detail: what a program said about it
+    (apk's exit code and errors), for the status file's "detail", the journal and the diagnostics, not the page."""
+
+    def __init__(self, message, detail=None):
+        super().__init__(message)
+        self.detail = detail
 
 
 class NotFound(UpdateError):
@@ -548,14 +555,35 @@ def service_up(port, seconds=240, steady=15, status_file=STATUS_FILE, clock=time
         except (OSError, ValueError):
             return {}
 
+    def look():
+        seen, answering = snapshot(), answers()
+        # What was missing at the last look, for health_said() when the check gives up (1.7.2).
+        _last_look.clear()
+        _last_look.update(page=answering, receiver=(seen.get("system") or {}).get("state"),
+                          bluetooth=(seen.get("bluetooth") or {}).get("state"))
+        return healthy(seen, answering)
+
+    _last_look.clear()
     until = clock() + seconds
     while clock() < until:
-        if healthy(snapshot(), answers()):
+        if look():
             sleep(steady)
-            if healthy(snapshot(), answers()):
+            if look():
                 return True
         sleep(3)
     return False
+
+
+_last_look = {}
+
+
+def health_said():
+    """What service_up() saw last before it gave up, in a few words for the journal and the diagnostics."""
+    if not _last_look:
+        return "未通过运行检查"
+    if not _last_look.get("page"):
+        return "设置页没有应答"
+    return f"接收端 {_last_look.get('receiver') or '未知'}，蓝牙 {_last_look.get('bluetooth') or '未知'}"
 
 
 def backup(root, openwrt):
@@ -597,6 +625,38 @@ def write_journal(root, **fields):
     save(journal_path(root), {**fields, "at": int(time.time())})
 
 
+def apk_said(result):
+    """Why an apk run failed, short: its exit code and its ERROR lines (else its last lines)."""
+    lines = [line.strip() for line in f"{result.stdout or ''}\n{result.stderr or ''}".splitlines() if line.strip()]
+    errors = [line for line in lines if "ERROR" in line]
+    said = "；".join((errors or lines)[-3:])
+    return f"apk 退出码 {result.returncode}" + (f"：{said[-APK_SAID_CHARS:]}" if said else "")
+
+
+def apk_logged(root, what, result, first=False):
+    """A whole apk run (command, exit code, output) into update-apk.log, which holds the runs of the last install: the
+    status file, the journal and the diagnostics carry apk_said(), this file the rest. Returns the result."""
+    try:
+        with open(Path(root) / APK_LOG, "w" if first else "a") as out:
+            out.write(f"== {time.strftime('%Y-%m-%d %H:%M:%S')} {what}: {' '.join(map(str, result.args))} -> "
+                      f"{result.returncode}\n{result.stdout or ''}{result.stderr or ''}\n")
+    except OSError:
+        pass
+    return result
+
+
+def diag(root, record):
+    """One line in the drive diagnostics (diagnostics.DiagLog, state/diag) for an update's steps and outcome. Before
+    1.7.2 they were not there: the record of 2026-12-05 showed 1.7.1 starting, 1.7.0 back 33 s later and 1.7.1 again,
+    and nothing about why."""
+    import diagnostics   # here, not above: diagnostics imports this module
+    try:
+        diagnostics.DiagLog(Path(root) / "state/diag").append(
+            {"uptime": round(time.monotonic(), 1), "event": "update", **record})
+    except OSError:
+        pass
+
+
 def install_openwrt(root, manifest, status, work, key=KEY):
     current = current_version(root, True)
     if not current:
@@ -634,10 +694,13 @@ def install_openwrt(root, manifest, status, work, key=KEY):
                            sha256=entry["sha256"], size=entry["size"], progress=moved))
         done += entry["size"]
     status("checking", "正在核对升级计划")
-    run("apk", "update", timeout=300)   # without the index the simulation misses dependencies (F50, 2026-10-19)
-    simulation = run("apk", "add", "--upgrade", "--simulate", "--allow-untrusted", *map(str, files))
+    # Every apk run of this install goes whole into update-apk.log (1.7.2); the first one starts the file afresh.
+    # Without the index the simulation misses dependencies (F50, 2026-10-19).
+    apk_logged(root, "index", run("apk", "update", timeout=300), first=True)
+    simulation = apk_logged(root, "plan", run("apk", "add", "--upgrade", "--simulate", "--allow-untrusted", *map(str, files)))
     if simulation.returncode != 0:
-        raise UpdateError("升级计划不成立：" + (simulation.stderr or simulation.stdout).strip()[-300:])
+        raise UpdateError("升级计划不成立：" + (simulation.stderr or simulation.stdout).strip()[-300:],
+                          detail=apk_said(simulation))
     blocked = forbidden_in_plan(simulation.stdout)
     if blocked:
         raise UpdateError("此次升级会改动内核或系统蓝牙，已停止，请按安装说明手动升级。涉及：" + "、".join(blocked))
@@ -648,30 +711,39 @@ def install_openwrt(root, manifest, status, work, key=KEY):
     if legacy:
         # Different package names: the DashPlay packages go first (their prerm stops the service and keeps
         # /opt/dashplay/state), the autoplay postinst then moves state, identity and the uci section over.
-        run("apk", "del", *LEGACY_PACKAGES, timeout=300)
-    result = run("apk", "add", "--upgrade", "--allow-untrusted", *map(str, files), timeout=600)
+        apk_logged(root, "remove DashPlay", run("apk", "del", *LEGACY_PACKAGES, timeout=300))
+    result = apk_logged(root, "install", run("apk", "add", "--upgrade", "--allow-untrusted", *map(str, files), timeout=600))
     if result.returncode == 0:
         # The new version is installed and starting; the page (served by it now) says so instead of 「正在安装」 for
         # the minutes the check below may take (1.6.4: the owner saw CarPlay back and the page still installing).
         status("verifying", "正在确认新版本运行正常")
-    if result.returncode == 0 and service_up(port):
-        write_journal(root, phase="done", target=manifest["version"], previous=current)
-        return
-    status("restoring", "新版本未能正常启动，正在退回原来的版本")
+        if service_up(port):
+            write_journal(root, phase="done", target=manifest["version"], previous=current)
+            return
+        why, detail = "新版本未能正常启动", health_said()
+    else:
+        # apk said no (1.7.2). On 2026-12-05 1.7.1 started and 1.7.0 was back 33 s later, too soon for the check above
+        # (up to 4 minutes): the way back after a failed apk run. The page said the new version had not started, and
+        # what apk had said was kept nowhere.
+        why, detail = "安装软件包时出错", apk_said(result)
+    print(f"update: {why}: {detail}", flush=True)
+    status("restoring", f"{why}，正在退回原来的版本", detail=detail)
     write_journal(root, phase="restoring", target=manifest["version"], previous=current, legacy=legacy,
-                  previous_files=[str(f) for f in previous])
+                  previous_files=[str(f) for f in previous], reason=why, detail=detail)
     if legacy:
         # Different names again: the autoplay packages go, the DashPlay ones come back. The state is still at
         # /opt/autoplay here; install() moves it back to /opt/dashplay as its very last step (return_state_to_legacy),
         # after the journal and the status file are written, so nothing is left behind at /opt/autoplay/state that
         # would stop the postinst of the next attempt from migrating.
-        run("apk", "del", *OPENWRT_PACKAGES, timeout=300)
-    back = run("apk", "add", "--allow-untrusted", *map(str, previous), timeout=600)
+        apk_logged(root, "remove AutoPlay", run("apk", "del", *OPENWRT_PACKAGES, timeout=300))
+    back = apk_logged(root, "go back", run("apk", "add", "--allow-untrusted", *map(str, previous), timeout=600))
     up = back.returncode == 0 and service_up(port)
+    if not up:
+        detail += "；退回：" + (apk_said(back) if back.returncode else "原来的版本也未能正常启动，" + health_said())
     write_journal(root, phase="rolled-back" if up else "failed", target=manifest["version"], previous=current,
-                  legacy=legacy)
-    raise UpdateError(f"新版本未能正常启动，已退回 {current}" if up else
-                      "新版本未能正常启动，退回也未成功：请按安装说明用电脑恢复，数据备份在 /opt/" + BACKUP)
+                  legacy=legacy, reason=why, detail=detail)
+    raise UpdateError(f"{why}，已退回 {current}" if up else
+                      f"{why}，退回也未成功：请按安装说明用电脑恢复，数据备份在 /opt/" + BACKUP, detail=detail)
 
 
 def return_state_to_legacy(root, legacy_root=None):
@@ -704,12 +776,19 @@ def recover(root, say=print, version=None, run_apk=None):
     from its last saved time - and one cut before the journal's "installing" was never said to have ended."""
     root = Path(root)
     status_file = root / "state/update-status.json"
+    if running(root):
+        # An install of this boot is at work: its package's postinst restarted this service in the middle of it (1.7.2).
+        # The journal is the installer's until it ends. apk may not list the new version yet at this moment, and a
+        # rollback from here would race the installer's own apk run; only a reboot cuts an install short.
+        return None
     progress = read(status_file)
     cut = cut_short(progress)
     text = recover_journal(root, say, version, run_apk, cut)
     if cut and read(status_file) == progress:
         save(status_file, {"phase": "failed", "message": "升级因断电或重启中断", "at": int(time.time())})
         text = text or "the update of the boot before ended unfinished, before it installed anything"
+    if text:
+        diag(root, {"phase": "recover", "message": text})
     return text
 
 
@@ -750,9 +829,14 @@ def install(root, openwrt=None, key=KEY):
     openwrt = is_openwrt() if openwrt is None else openwrt
     status_file = root / "state/update-status.json"
     boot = this_boot()
+    said = []
 
     def status(phase, message, **extra):
         save(status_file, {"phase": phase, "message": message, "at": int(time.time()), "boot": boot, **extra})
+        # Each step once into the diagnostics (1.7.2), not each second of a download's progress.
+        if said[-1:] != [(phase, message)]:
+            said.append((phase, message))
+            diag(root, {"phase": phase, "message": message, **({"detail": extra["detail"]} if "detail" in extra else {})})
 
     status("checking", "正在检查最新版本")
     try:
@@ -785,7 +869,7 @@ def install(root, openwrt=None, key=KEY):
                                have=sorted(cache.glob("*.apk")) if cache.is_dir() else ())
         return 0
     except UpdateError as error:
-        status("failed", str(error))
+        status("failed", str(error), **({"detail": error.detail} if error.detail else {}))
     except Exception as error:   # whatever happened, the page must not keep saying "installing"
         status("failed", f"升级出错：{type(error).__name__}: {str(error)[-200:]}")
     return_state_to_legacy(root)   # last: after this nothing may write under root/state

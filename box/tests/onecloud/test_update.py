@@ -422,7 +422,9 @@ class SignedReleaseTests(unittest.TestCase):
                          '存储空间不足 200 MB，无法升级')
         backup.assert_not_called()
 
-    def openwrt_install(self, simulation_extra='', comes_up=(True,), old_published=True, installed='autoplay'):
+    def openwrt_install(self, simulation_extra='', comes_up=(True,), old_published=True, installed='autoplay',
+                        install_fails=None):
+        """install_fails: (exit code, stdout, stderr) of the real `apk add --upgrade`, which otherwise succeeds."""
         # Larger than fetch()'s default limit, as real packages are (37 MB; lab, 2026-10-19).
         old_names = update.LEGACY_PACKAGES if installed == 'dashplay' else update.OPENWRT_PACKAGES
         if old_published:
@@ -439,6 +441,8 @@ class SignedReleaseTests(unittest.TestCase):
             out = ''
             if args[:3] == ('apk', 'add', '--upgrade') and '--simulate' in args:
                 out = f'(1/3) Upgrading {installed} (2026.10.19.1-r1 -> 2026.10.20-r1)\n' + simulation_extra
+            elif args[:3] == ('apk', 'add', '--upgrade') and install_fails:
+                return subprocess.CompletedProcess(args, *install_fails)
             return subprocess.CompletedProcess(args, 0, out, '')
 
         arch = self.dir / 'arch'
@@ -454,7 +458,7 @@ class SignedReleaseTests(unittest.TestCase):
                 patch.object(update, 'service_up', lambda port, seconds=150: (self.seen_at_check.append(
                     update.read(self.root / 'state/update-status.json').get('phase')), ups.pop(0))[1]), \
                 patch.object(update, 'BACKUP', 'backup.tar.gz'), \
-                patch.object(update, 'LEGACY_ROOT', str(self.dir / 'legacy')):
+                patch.object(update, 'LEGACY_ROOT', str(self.dir / 'legacy')), patch.dict(update._last_look, clear=True):
             code = update.install(self.root, True, self.pub)
         status_file = self.root / 'state/update-status.json'
         if not status_file.exists():   # a legacy rollback moved the state back to the DashPlay root
@@ -503,11 +507,49 @@ class SignedReleaseTests(unittest.TestCase):
     def test_openwrt_goes_back_when_the_new_version_does_not_come_up(self):
         code, calls, status = self.openwrt_install(comes_up=(False, True))
         self.assertEqual((code, status['phase']), (1, 'failed'))
-        self.assertIn('已退回 2026.10.19.1', status['message'])
+        self.assertEqual(status['message'], '新版本未能正常启动，已退回 2026.10.19.1')
+        self.assertEqual(status['detail'], '未通过运行检查', 'what the check saw last, for the journal and the diagnostics')
+        self.assertEqual(update.read(update.journal_path(self.root))['reason'], '新版本未能正常启动')
         back = [c for c in calls if c[:2] == ['apk', 'add'] and '--upgrade' not in c]
         self.assertEqual(sorted(Path(p).name for p in back[0][3:]),
                          ['autoplay-2026.10.19.1-r1.apk', 'luci-app-autoplay-2026.10.19.1-r1.apk',
                           'luci-i18n-autoplay-zh-cn-2026.10.19.1-r1.apk'])
+
+    def test_a_failed_package_install_says_so_and_keeps_what_apk_said(self):
+        """1.7.2. On 2026-12-05 1.7.1 started and 1.7.0 was back 33 s later, too soon for the health check: the way
+        back after apk had failed. The page said the new version had not started, and what apk said was kept nowhere."""
+        failure = (1, '(1/3) Upgrading autoplay (2026.10.19.1-r1 -> 2026.10.20-r1)\n',
+                   'ERROR: luci-app-autoplay-2026.10.20-r1: post-install script failed\n1 error; 40 MiB in 120 packages\n')
+        code, calls, status = self.openwrt_install(install_fails=failure)
+        self.assertEqual((code, status['phase']), (1, 'failed'))
+        self.assertEqual(status['message'], '安装软件包时出错，已退回 2026.10.19.1')
+        self.assertEqual(status['detail'], 'apk 退出码 1：ERROR: luci-app-autoplay-2026.10.20-r1: post-install script failed')
+        self.assertEqual(self.seen_at_check, ['restoring'], 'no 4-minute check of a version apk did not install')
+        journal = update.read(update.journal_path(self.root))
+        self.assertEqual((journal['phase'], journal['reason'], journal['detail']),
+                         ('rolled-back', '安装软件包时出错', status['detail']))
+        apk_log = (self.root / update.APK_LOG).read_text()
+        self.assertIn('install: apk add --upgrade --allow-untrusted', apk_log)
+        self.assertIn('-> 1\n(1/3) Upgrading autoplay', apk_log)
+        self.assertIn('1 error; 40 MiB in 120 packages', apk_log, 'all of it, not only the summary')
+        self.assertIn('go back: apk add --allow-untrusted', apk_log)
+        self.assertTrue(apk_log.startswith('== '), 'each install starts the file afresh')
+        steps = [r for r in map(json.loads, (self.root / 'state/diag/diag.jsonl').read_text().splitlines())
+                 if r.get('event') == 'update']
+        phases = [r['phase'] for r in steps]
+        self.assertEqual(phases[-3:], ['installing', 'restoring', 'failed'])
+        self.assertEqual(phases.count('downloading'), 2, 'each step once, not each second of a download')
+        self.assertEqual(steps[-1]['detail'], status['detail'])
+        self.assertEqual(steps[-1]['message'], status['message'])
+
+    def test_each_install_keeps_only_its_own_apk_runs(self):
+        (self.root / update.APK_LOG).write_text('== an earlier install\n')
+        code, calls, status = self.openwrt_install()
+        self.assertEqual(code, 0, status)
+        apk_log = (self.root / update.APK_LOG).read_text()
+        self.assertNotIn('an earlier install', apk_log)
+        runs = [line.split(' ', 3)[3].split(':')[0] for line in apk_log.splitlines() if line.startswith('== ')]
+        self.assertEqual(runs, ['index', 'plan', 'install'])
 
     def test_a_dashplay_box_moves_over_by_removing_the_old_packages_first(self):
         # The transition (TRIM-LOG.md, item 7): different package names, so apk cannot upgrade in place. The old
@@ -848,8 +890,33 @@ class ServiceUpTests(unittest.TestCase):
         self.assertTrue(update.healthy(self.HEALTHY, True))
         self.assertFalse(self.service_up([True, True, True], [{"system": {"state": "starting"}, "bluetooth": {"state": "starting"}}],
                                          seconds=0.05))
+        self.assertFalse(self.service_up([True] * 10000, [{"system": {"state": "starting"}, "bluetooth": {"state": "off"}}],
+                                         seconds=0.05))
+        self.assertEqual(update.health_said(), '接收端 starting，蓝牙 off', 'what the last look saw (1.7.2)')
         self.assertTrue(self.service_up([True, True, True, True],
                                         [{"system": {"state": "starting"}, "bluetooth": {"state": "on"}}, self.HEALTHY]))
+
+
+class ApkSaidTests(unittest.TestCase):
+    """What the journal, the status file's detail and the diagnostics say about a failed apk run or check (1.7.2)."""
+
+    def test_the_errors_first_then_the_last_lines_and_always_the_exit_code(self):
+        said = update.apk_said(subprocess.CompletedProcess(['apk'], 1, 'fetch x\n(1/3) Upgrading y\n',
+                                                            'ERROR: y: post-install script failed\n1 error; 4 MiB\n'))
+        self.assertEqual(said, 'apk 退出码 1：ERROR: y: post-install script failed')
+        self.assertEqual(update.apk_said(subprocess.CompletedProcess(['apk'], 99, 'a\nb\n\nc\nd\n', '')),
+                         'apk 退出码 99：b；c；d')
+        self.assertEqual(update.apk_said(subprocess.CompletedProcess(['apk'], 2, '', None)), 'apk 退出码 2')
+        long = update.apk_said(subprocess.CompletedProcess(['apk'], 1, '', 'ERROR: ' + 'x' * 1000))
+        self.assertEqual(len(long), len('apk 退出码 1：') + update.APK_SAID_CHARS)
+
+    def test_a_failed_health_check_names_what_was_missing_at_its_last_look(self):
+        with patch.dict(update._last_look, clear=True):
+            self.assertEqual(update.health_said(), '未通过运行检查')
+            update._last_look.update(page=False)
+            self.assertEqual(update.health_said(), '设置页没有应答')
+            update._last_look.update(page=True, receiver='starting', bluetooth=None)
+            self.assertEqual(update.health_said(), '接收端 starting，蓝牙 未知')
 
 
 class RecoveryTests(unittest.TestCase):
@@ -885,6 +952,9 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(calls, [[str(self.previous)]])
         self.assertEqual(update.read(update.journal_path(self.root))['phase'], 'rolled-back')
         self.assertIn('断电', update.read(self.root / 'state/update-status.json')['message'])
+        said = [json.loads(line) for line in (self.root / 'state/diag/diag.jsonl').read_text().splitlines()]
+        self.assertEqual([(r['event'], r['phase']) for r in said], [('update', 'recover')], 'in the diagnostics too (1.7.2)')
+        self.assertIn('rolled back', said[0]['message'])
 
     def boot(self, value):
         patcher = patch.object(update, 'this_boot', lambda: value)
@@ -936,6 +1006,23 @@ class RecoveryTests(unittest.TestCase):
             update.recover(self.root, say=lambda _: None, version='2026.11.1', run_apk=lambda files: self.fail('no rollback'))
             self.assertEqual(update.read(self.root / 'state/update-status.json'), record)
             self.assertTrue(update.running(self.root))
+
+    def test_an_install_of_this_boot_is_left_to_the_installer(self):
+        """1.7.2. The package's postinst restarts the service in the middle of an install. The new service's recover()
+        took an apk that did not list the new version yet for a power cut and rolled back, racing the installer's own
+        apk run; only a reboot cuts an install short."""
+        self.boot('now')
+        record = {'phase': 'installing', 'message': '正在安装', 'at': int(time.time()), 'boot': 'now'}
+        update.save(self.root / 'state/update-status.json', record)
+        self.journal(phase='installing', target='2026.11.1', previous='2026.10.25', previous_files=[str(self.previous)])
+        self.assertIsNone(update.recover(self.root, say=lambda _: None, version='2026.10.25',
+                                         run_apk=lambda files: self.fail('no rollback while the installer works')))
+        self.assertEqual(update.read(update.journal_path(self.root))['phase'], 'installing')
+        self.assertEqual(update.read(self.root / 'state/update-status.json'), record)
+        self.assertFalse((self.root / 'state/diag').exists(), 'nothing done, nothing said')
+        self.boot('later')   # the box restarted before the install ended: now it is recovered
+        self.assertIn('rolled back', update.recover(self.root, say=lambda _: None, version='2026.10.25',
+                                                    run_apk=lambda files: True))
 
     def test_missing_cache_is_reported_not_crashed(self):
         self.previous.unlink()
