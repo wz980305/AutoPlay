@@ -4,7 +4,7 @@
 
 <p align="center"><img src="docs/images/tesla-model3-carplay-2026-11-02.jpg" width="640" alt="CarPlay home screen inside the Model 3's browser"> <img src="docs/images/f50-in-hand-2026-11-02.jpg" width="240" alt="The ZTE F50 in hand, CarPlay on the car screen"></p>
 
-[中文](README.md) · current release **1.7.2** (2026-12-06) · [changelog](CHANGELOG.md) · [install and usage guide (Chinese)](交付资料/AutoPlay-1.7.2-安装使用说明.md)
+[中文](README.md) · current release **1.7.2** (2026-12-06) · [changelog](CHANGELOG.md) · [install and usage guide (Chinese)](交付资料/AutoPlay-1.7.2-安装使用说明.md) · [guide for an AI assistant](交付资料/AI安装说明.md)
 
 ## Why this route
 
@@ -48,7 +48,7 @@ Still to confirm in the car: the keyboard fix (its trigger could not be reproduc
 
 ## Installing and using it
 
-The full procedure is in the [install guide](交付资料/AutoPlay-1.7.2-安装使用说明.md) (Chinese); here is the outline. On a computer, build the receiver (JDK 21 + Gradle) and the viewer page (Node), then use the OpenWrt Docker SDK to produce four apk packages: `autoplay` (the program, installed under `/opt/autoplay`), `autoplay-jre` (a jlink-trimmed Temurin 21), `luci-app-autoplay` and its Chinese translation. Copy them to the box, `apk add` them, run `board_zte_f50.py --setup` once so the F50's Bluetooth uses the private BlueZ (do not `apk add bluez-daemon`; it pulls in mismatched kernel modules), place the identity files, restart the service. The install script moves the LAN to 100.96.0.1, sets the 5 GHz radio to CN / 149, and keeps any channel in 149–165 you chose in LuCI.
+The full procedure is in the [install guide](交付资料/AutoPlay-1.7.2-安装使用说明.md) (Chinese); here is the outline. If the command line is not your thing, hand the [AI install guide](交付资料/AI安装说明.md) to an AI assistant: it walks you through the install one step at a time, in your language, without flashing anything and without ever seeing your passwords or identity files. It is the guide the box's settings page means when it says the CarPlay identity files are missing. On a computer, build the receiver (JDK 21 + Gradle) and the viewer page (Node), then use the OpenWrt Docker SDK to produce four apk packages: `autoplay` (the program, installed under `/opt/autoplay`), `autoplay-jre` (a jlink-trimmed Temurin 21), `luci-app-autoplay` and its Chinese translation. Copy them to the box, `apk add` them, run `board_zte_f50.py --setup` once so the F50's Bluetooth uses the private BlueZ (do not `apk add bluez-daemon`; it pulls in mismatched kernel modules), place the identity files, restart the service. The install script moves the LAN to 100.96.0.1, sets the 5 GHz radio to CN / 149, and keeps any channel in 149–165 you chose in LuCI.
 
 After that there are three places to look and change things:
 

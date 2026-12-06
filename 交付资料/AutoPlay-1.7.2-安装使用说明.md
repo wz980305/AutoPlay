@@ -7,18 +7,20 @@
 
 ## 一、安装
 
+不熟悉命令行时，把同一目录里的[「AI 安装说明」](AI安装说明.md)交给 AI 助手，它会按这一节的步骤一步一步带你装。
+
 ### 1. 前置
 - F50 已按 [mu300-linux](https://github.com/dikeckaan/mu300-linux) 的文档刷成它的 OpenWrt 镜像（我们实测的那台原厂固件是 B13；刷机步骤本说明不写），后台 `http://192.168.77.1`（root 登录）。
 - 盒子需能联网（插 SIM），装依赖要拉 OpenWrt 源。
 
 ### 2. 拿到安装包
 
-**直接下载（推荐）**：GitHub 仓库 `wz980305/AutoPlay` 的 Releases → 最新版本（现在是 `v1.5.0`），下载 `autoplay-1.5.0-r1.apk`、`luci-app-autoplay-*.apk`、`luci-i18n-autoplay-zh-cn-*.apk` 和与盒子架构对应的 `autoplay-jre-*_<架构>.apk`（F50 一般是 `aarch64_generic`；`ssh root@<盒子> cat /etc/apk/arch` 可查）。`SHA256SUMS` 里有每个文件的哈希。
+**直接下载（推荐）**：GitHub 仓库 `wz980305/AutoPlay` 的 Releases → 最新版本（现在是 `v1.7.2`），下载 `autoplay-1.7.2-r1.apk`、`luci-app-autoplay-*.apk`、`luci-i18n-autoplay-zh-cn-*.apk` 和与盒子架构对应的 `autoplay-jre-*_<架构>.apk`（F50 一般是 `aarch64_generic`；`ssh root@<盒子> cat /etc/apk/arch` 可查）。`SHA256SUMS` 里有每个文件的哈希。
 
 浏览器下载返回 502 时，改走 GitHub API 的 asset 接口（在电脑的终端里，一个空文件夹中运行；只取 F50 用得到的包，最后一步核对哈希）：
 
 ```sh
-TAG=v1.5.0
+TAG=v1.7.2
 curl -s https://api.github.com/repos/wz980305/AutoPlay/releases/tags/$TAG \
   | python3 -c 'import json,sys; [print(a["url"], a["name"]) for a in json.load(sys.stdin)["assets"]]' \
   | grep -E ' (autoplay-[0-9].*|luci-.*|autoplay-jre-.*_aarch64_generic\.apk|SHA256SUMS)$' \
@@ -26,7 +28,7 @@ curl -s https://api.github.com/repos/wz980305/AutoPlay/releases/tags/$TAG \
 grep -E 'autoplay-[0-9]|luci-|aarch64_generic' SHA256SUMS | shasum -a 256 -c -
 ```
 
-**自己编译**：需要 JDK 21 工具链 + Docker（SDK 镜像 `openwrt/sdk:x86-64-25.12.5`），或者一条命令 `sh box/scripts/release.sh 1.5.0`（同 GitHub Actions 里跑的那条，产物在 `out/release-1.5.0/`）。分步：
+**自己编译**：需要 JDK 21 工具链 + Docker（SDK 镜像 `openwrt/sdk:x86-64-25.12.5`），或者一条命令 `sh box/scripts/release.sh 1.7.2`（同 GitHub Actions 里跑的那条，产物在 `out/release-1.7.2/`）。分步：
 
 ```sh
 # 都在仓库根目录执行
@@ -40,7 +42,7 @@ AUTOPLAY_VERSION=1.7.2 sh box/scripts/build-bundle.sh autoplay-bundle.tar
 sh openwrt/scripts/build-packages.sh out/ autoplay-bundle.tar
 ```
 
-产物在 `out/`：`autoplay-1.5.0-r1.apk`、`autoplay-jre-*_<架构>.apk`、`luci-app-autoplay-*.apk`、`luci-i18n-autoplay-zh-cn-*.apk`。
+产物在 `out/`：`autoplay-1.7.2-r1.apk`、`autoplay-jre-*_<架构>.apk`、`luci-app-autoplay-*.apk`、`luci-i18n-autoplay-zh-cn-*.apk`。
 
 ### 3. 装到 F50（手动路线）
 ```sh
