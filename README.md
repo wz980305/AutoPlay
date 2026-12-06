@@ -4,7 +4,7 @@
 
 <p align="center"><img src="docs/images/tesla-model3-carplay-2026-11-02.jpg" width="640" alt="Model 3 车机浏览器里的 CarPlay 主屏"> <img src="docs/images/f50-in-hand-2026-11-02.jpg" width="240" alt="手里的中兴 F50，车机上是 CarPlay"></p>
 
-[English](README.en.md) · 当前版本 **1.7.2**（2026-12-06）· [变更记录](CHANGELOG.md) · [安装使用说明](交付资料/AutoPlay-1.7.2-安装使用说明.md) · [AI 安装说明](交付资料/AI安装说明.md)
+[English](README.en.md)&emsp;当前版本 **1.7.2**（2026-12-06），改动见[变更记录](CHANGELOG.md)。安装看[安装使用说明](交付资料/AutoPlay-1.7.2-安装使用说明.md)，也可以把 [AI 安装说明](交付资料/AI安装说明.md)交给一个 AI 助手。宣传视频在 [B站](https://www.bilibili.com/video/BV1GSCTzNEje/)和 [YouTube](https://www.youtube.com/playlist?list=PLQb9kHwAViBk)。
 
 ## 能做到什么
 
@@ -16,6 +16,12 @@
 - **可选：把车的位置交给 CarPlay 导航。** 默认关闭；在中国大陆自动按 GCJ-02 坐标处理。
 
 <p align="center"><img src="docs/images/autoplay-panel-model3-1.7.0.jpg" width="640" alt="Model 3 车机浏览器里打开的「AutoPlay」设置面板，「显示」页"><br><sub>CarPlay 主屏上的「AutoPlay」打开的设置面板（1.7.0，停车时拍摄）</sub></p>
+
+## 宣传视频
+
+<p align="center"><a href="https://www.bilibili.com/video/BV1GSCTzNEje/"><img src="docs/images/promo-video-zh.jpg" width="640" alt="宣传视频封面：特斯拉也能用 CarPlay"></a></p>
+
+视频在 [B站](https://www.bilibili.com/video/BV1GSCTzNEje/)，一共两集，点上面的封面就能打开。P1「它能做什么？」是停车时拍的实车演示，P2「它是怎么做到的？」讲工作原理和特斯拉浏览器的限制。同样的两集也放在了 [YouTube 播放列表](https://www.youtube.com/playlist?list=PLQb9kHwAViBk)里，标题是英文的，画面带中英双语字幕。
 
 ## 你需要准备什么
 

@@ -4,7 +4,7 @@
 
 <p align="center"><img src="docs/images/tesla-model3-carplay-2026-11-02.jpg" width="640" alt="CarPlay home screen inside the Model 3's browser"> <img src="docs/images/f50-in-hand-2026-11-02.jpg" width="240" alt="The ZTE F50 in hand, CarPlay on the car screen"></p>
 
-[中文](README.md) · current release **1.7.2** (2026-12-06) · [changelog](CHANGELOG.md) · [install and usage guide (Chinese)](交付资料/AutoPlay-1.7.2-安装使用说明.md) · [guide for an AI assistant](交付资料/AI安装说明.md)
+[中文](README.md)&emsp;Current release **1.7.2** (2026-12-06), with the changes in the [changelog](CHANGELOG.md). To install, follow the [install and usage guide (Chinese)](交付资料/AutoPlay-1.7.2-安装使用说明.md), or let an AI assistant walk you through it with [this guide](交付资料/AI安装说明.md). The promo videos are on [YouTube](https://www.youtube.com/playlist?list=PLQb9kHwAViBk) and [Bilibili](https://www.bilibili.com/video/BV1GSCTzNEje/).
 
 ## What it does
 
@@ -16,6 +16,12 @@
 - **Optional: the car's position for CarPlay navigation.** Off by default; in mainland China the GCJ-02 datum is applied automatically.
 
 <p align="center"><img src="docs/images/autoplay-panel-model3-1.7.0.jpg" width="640" alt="The AutoPlay settings panel, display page, open in the Model 3's browser"><br><sub>The settings panel opened from 「AutoPlay」 on the CarPlay home screen (1.7.0, filmed while parked)</sub></p>
+
+## Videos
+
+<p align="center"><a href="https://www.youtube.com/playlist?list=PLQb9kHwAViBk"><img src="docs/images/promo-video-en.jpg" width="640" alt="Video thumbnail: wireless CarPlay in a Tesla"></a></p>
+
+There are two short videos, both with English subtitles. [The first](https://youtu.be/nCpgjD9yv-A) shows AutoPlay in a parked Model 3, and [the second](https://youtu.be/qAXuH_3i29s) explains how it works and how it gets around the Tesla browser's limits. The picture opens the [playlist](https://www.youtube.com/playlist?list=PLQb9kHwAViBk). The same two videos are on [Bilibili](https://www.bilibili.com/video/BV1GSCTzNEje/) with Chinese titles.
 
 ## What you need
 
