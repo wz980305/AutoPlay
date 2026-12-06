@@ -4,11 +4,11 @@
 
 **用一台四百块左右的中兴 F50 随身 Wi-Fi，让特斯拉用上无线 CarPlay。**
 
+<p align="center"><a href="https://www.bilibili.com/video/BV1GSCTzNEje/"><img src="docs/images/promo-video-zh.jpg" width="720" alt="宣传视频封面：特斯拉也能用 CarPlay"></a><br><sub>点封面在 B站看两集宣传视频，P1「它能做什么？」是停车时拍的实车演示，P2「它是怎么做到的？」讲工作原理。英文标题的版本在 <a href="https://www.youtube.com/playlist?list=PLQb9kHwAViBk">YouTube</a>，两边都带中英双语字幕。</sub></p>
+
 F50 刷成 OpenWrt 并装上 AutoPlay 以后，iPhone 会像连普通 CarPlay 车机一样无线连上它。CarPlay 的画面显示在特斯拉车机自带的浏览器里，手指在屏幕上的操作直接传回 iPhone；音乐、导航播报、通话和 Siri 都走特斯拉自己的蓝牙。不用改车，也不用装 App，车里也不用再放一台安卓盒子。
 
-<p align="center"><img src="docs/images/tesla-model3-carplay-2026-11-02.jpg" width="640" alt="Model 3 车机浏览器里的 CarPlay 主屏"> <img src="docs/images/f50-in-hand-2026-11-02.jpg" width="240" alt="手里的中兴 F50，车机上是 CarPlay"></p>
-
-当前版本是 **1.7.2**（2026-12-06），每一版的改动见[变更记录](CHANGELOG.md)。安装步骤见[安装使用说明](交付资料/AutoPlay-1.7.2-安装使用说明.md)，也可以让 AI 助手照着 [AI 安装说明](交付资料/AI安装说明.md)带你装。两集宣传视频在 [B站](https://www.bilibili.com/video/BV1GSCTzNEje/)和 [YouTube](https://www.youtube.com/playlist?list=PLQb9kHwAViBk)。
+当前版本是 **1.7.2**（2026-12-06），每一版的改动见[变更记录](CHANGELOG.md)，安装方法见下面的[「安装」](#安装)。
 
 ## 能做到什么
 
@@ -19,15 +19,9 @@ F50 刷成 OpenWrt 并装上 AutoPlay 以后，iPhone 会像连普通 CarPlay �
 | 声音与方向盘 | 音乐、导航播报、通话和 Siri 都从车上的音响出来，车机的媒体卡片和方向盘切歌照常能用。 |
 | 设置面板 | 点 CarPlay 主屏上的「AutoPlay」打开设置面板，能调夜间模式、语言、CarPlay 内容大小、帧率、编码和兼容选项。盒子的「AutoPlay 设置」页也是同样的样式。两者的日间、夜间配色默认跟着日出日落切换；刚发生的事用浮在页面上的小胶囊提示，几秒后自己消失，不弹对话框。 |
 | 在线升级 | 每个版本都由 GitHub Actions 编译、测试并签名发布。盒子发现新版本会在设置页提示，点「立即升级」就能装，新版本起不来会自动退回。 |
-| 车辆定位（可选） | 可以把车的位置交给 CarPlay 导航，默认关闭；在中国大陆自动按 GCJ-02 坐标处理。 |
+| 车辆定位（可选） | 可以把车的位置交给 CarPlay 导航，默认关闭。iPhone 收到不准的位置也会照用，所以盒子只发新鲜、连续的定位；坐标系默认「自动」，在中国大陆按 GCJ-02 处理（`docs/LOCATION.md`）。 |
 
 <p align="center"><img src="docs/images/autoplay-panel-model3-1.7.0.jpg" width="640" alt="Model 3 车机浏览器里打开的「AutoPlay」设置面板，「显示」页"><br><sub>CarPlay 主屏上的「AutoPlay」打开的设置面板（1.7.0，停车时拍摄）</sub></p>
-
-## 宣传视频
-
-<p align="center"><a href="https://www.bilibili.com/video/BV1GSCTzNEje/"><img src="docs/images/promo-video-zh.jpg" width="640" alt="宣传视频封面：特斯拉也能用 CarPlay"></a></p>
-
-视频在 [B站](https://www.bilibili.com/video/BV1GSCTzNEje/)，一共两集，点上面的封面就能打开。P1「它能做什么？」是停车时拍的实车演示，P2「它是怎么做到的？」讲工作原理和特斯拉浏览器的限制。同样的两集也放在了 [YouTube 播放列表](https://www.youtube.com/playlist?list=PLQb9kHwAViBk)里，标题是英文的，画面带中英双语字幕。
 
 ## 你需要准备什么
 
@@ -116,8 +110,6 @@ flowchart LR
 | 自签证书会报证书警告，地址栏还带着端口 | 用自己的域名和 Let's Encrypt 证书，地址栏只显示域名 |
 | 车机窗口的形状会变（底栏收起或展开） | iPhone 按新尺寸重新生成画面，不拉伸 |
 | iPhone 掉出热点后不会自己回来 | 盒子约 6 秒内通过蓝牙让它重新连上 |
-
-车的位置也可以交给 CarPlay 导航，默认关闭。iPhone 收到不准的位置也会照用，所以盒子只发新鲜、连续的定位，不满足时就什么都不发。坐标系默认「自动」，在中国大陆按 GCJ-02 处理（`docs/LOCATION.md`）。
 
 ## 现在到了哪一步
 

@@ -4,11 +4,11 @@
 
 **Wireless CarPlay in a Tesla, using a ZTE F50 pocket Wi-Fi that costs about ¥400 ($55).**
 
+<p align="center"><a href="https://www.youtube.com/playlist?list=PLQb9kHwAViBk"><img src="docs/images/promo-video-en.jpg" width="720" alt="Video thumbnail: wireless CarPlay in a Tesla"></a><br><sub>Click the picture for the two videos on YouTube, both with English subtitles. <a href="https://youtu.be/nCpgjD9yv-A">The first</a> shows AutoPlay in a parked Model 3, and <a href="https://youtu.be/qAXuH_3i29s">the second</a> explains how it works. They are also on <a href="https://www.bilibili.com/video/BV1GSCTzNEje/">Bilibili</a> with Chinese titles.</sub></p>
+
 With OpenWrt and AutoPlay installed, the F50 is what the iPhone connects to, just as it would connect to a CarPlay head unit. The CarPlay picture appears in the Tesla's own browser, touches on the screen go straight back to the iPhone, and music, navigation prompts, calls and Siri play through the Tesla's own Bluetooth. It needs no changes to the car and no app, and there is no Android box to hide in the cup holder.
 
-<p align="center"><img src="docs/images/tesla-model3-carplay-2026-11-02.jpg" width="640" alt="CarPlay home screen inside the Model 3's browser"> <img src="docs/images/f50-in-hand-2026-11-02.jpg" width="240" alt="The ZTE F50 in hand, CarPlay on the car screen"></p>
-
-The current release is **1.7.2** (2026-12-06), and every release's changes are in the [changelog](CHANGELOG.md). The install steps are in the [install and usage guide](交付资料/AutoPlay-1.7.2-安装使用说明.md) (Chinese), or an AI assistant can walk you through them with the [AI install guide](交付资料/AI安装说明.md). Two short videos are on [YouTube](https://www.youtube.com/playlist?list=PLQb9kHwAViBk) and [Bilibili](https://www.bilibili.com/video/BV1GSCTzNEje/).
+The current release is **1.7.2** (2026-12-06), every release's changes are in the [changelog](CHANGELOG.md), and the install steps are [below](#installing).
 
 ## What it does
 
@@ -19,15 +19,9 @@ The current release is **1.7.2** (2026-12-06), and every release's changes are i
 | Sound and steering wheel | Music, navigation prompts, calls and Siri come out of the car's speakers, and the car's media card and steering-wheel controls keep working. |
 | Settings panel | The 「AutoPlay」 icon on the CarPlay home screen opens a settings panel with night mode, language, CarPlay content size, frame rate, codec and compatibility options. The box's 「AutoPlay 设置」 page has the same look. Both follow sunrise and sunset between day and night colours by default, and something that has just happened is shown in a small floating capsule that disappears after a few seconds, never in a dialog. |
 | Online updates | Every release is built, tested, signed and published by GitHub Actions. The box shows a new version on its settings page, 「立即升级」 (upgrade now) installs it, and a version that doesn't start is rolled back automatically. |
-| Car location (optional) | The car's position can go to CarPlay navigation. It is off by default, and in mainland China the GCJ-02 datum is applied automatically. |
+| Car location (optional) | The car's position can go to CarPlay navigation, and this is off by default. The iPhone uses a bad position as readily as a good one, so the box sends only fresh, continuous fixes. The datum defaults to automatic, which means GCJ-02 in mainland China (`docs/LOCATION.md`). |
 
 <p align="center"><img src="docs/images/autoplay-panel-model3-1.7.0.jpg" width="640" alt="The AutoPlay settings panel, display page, open in the Model 3's browser"><br><sub>The settings panel opened from 「AutoPlay」 on the CarPlay home screen (1.7.0, filmed while parked)</sub></p>
-
-## Videos
-
-<p align="center"><a href="https://www.youtube.com/playlist?list=PLQb9kHwAViBk"><img src="docs/images/promo-video-en.jpg" width="640" alt="Video thumbnail: wireless CarPlay in a Tesla"></a></p>
-
-There are two short videos, both with English subtitles. [The first](https://youtu.be/nCpgjD9yv-A) shows AutoPlay in a parked Model 3, and [the second](https://youtu.be/qAXuH_3i29s) explains how it works and how it gets around the Tesla browser's limits. The picture opens the [playlist](https://www.youtube.com/playlist?list=PLQb9kHwAViBk). The same two videos are on [Bilibili](https://www.bilibili.com/video/BV1GSCTzNEje/) with Chinese titles.
 
 ## What you need
 
@@ -116,8 +110,6 @@ The fuller architecture is in `docs/ARCHITECTURE.md`, the reasons behind each de
 | A self-signed certificate brings a warning, and the address shows a port | A domain of your own with a Let's Encrypt certificate, so the address bar shows the name alone |
 | The car's window changes shape when the bottom bar is hidden or shown | The iPhone redraws at the new size, so the picture isn't stretched |
 | An iPhone that drops off the hotspot doesn't come back by itself | The box gets it to reconnect over Bluetooth within about 6 seconds |
-
-The car's position can also go to CarPlay navigation, and this is off by default. The iPhone uses a bad position as readily as a good one, so the box sends only fresh, continuous fixes and otherwise sends nothing. The datum defaults to automatic, which means GCJ-02 in mainland China (`docs/LOCATION.md`).
 
 ## Where things stand
 
