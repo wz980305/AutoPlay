@@ -6,6 +6,45 @@
 
 [中文](README.md) · current release **1.7.2** (2026-12-06) · [changelog](CHANGELOG.md) · [install and usage guide (Chinese)](交付资料/AutoPlay-1.7.2-安装使用说明.md) · [guide for an AI assistant](交付资料/AI安装说明.md)
 
+## What it does
+
+- **No cable.** Open the car's browser: the iPhone gets the box's hotspot name and password over Bluetooth, joins by itself, and CarPlay appears on the big screen.
+- **Touch, straight on the screen.** The picture is drawn at the real size of the car browser's window, and the home screen, maps and widgets take taps and swipes; when the window changes shape (the car's bottom bar hidden or shown), the iPhone draws at the new size instead of the picture being stretched.
+- **Sound through the Tesla's own Bluetooth.** Music, navigation prompts, calls and Siri come out of the car's speakers, and the car's media card and wheel controls keep working.
+- **Settings modelled on the iPhone's.** The 「AutoPlay」 icon on the CarPlay home screen opens a settings panel: night mode, language, CarPlay content size, frame rate, codec and compatibility options. The box's 「AutoPlay 设置」 page looks the same; by default both switch between day and night colours at sunset and sunrise, and every notice is a capsule that goes by itself, never a dialog.
+- **One-tap updates.** Every release is built, tested, signed and published by GitHub Actions; the box announces a new version on its settings page, 「立即升级」 (upgrade now) installs it, and a version that does not come up is rolled back by itself.
+- **Optional: the car's position for CarPlay navigation.** Off by default; in mainland China the GCJ-02 datum is applied automatically.
+
+<p align="center"><img src="docs/images/autoplay-panel-model3-1.7.0.jpg" width="640" alt="The AutoPlay settings panel, display page, open in the Model 3's browser"><br><sub>The settings panel opened from 「AutoPlay」 on the CarPlay home screen (1.7.0, filmed while parked)</sub></p>
+
+## What you need
+
+| What | For | Notes |
+| --- | --- | --- |
+| A ZTE F50 (model MU300), about ¥400 ($55) | Running AutoPlay: Bluetooth, the 5 GHz hotspot, forwarding the picture | Flashed to [mu300-linux](https://github.com/dikeckaan/mu300-linux)'s OpenWrt 25.12 image (vendor 5.4 kernel) |
+| A SIM with data | Issuing and renewing the certificate; a Tesla will not stay on a Wi-Fi network without internet either | In the F50 |
+| A domain of your own | The car opens `https://<your domain>/` without a certificate warning | A DuckDNS subdomain, or a domain hosted at Tencent DNSPod |
+| A CarPlay accessory identity | CarPlay requires accessories to pass Apple's MFi authentication | `identity.pk8` and `certificate.p7b`; bring your own, the project includes none |
+| An iPhone and a Tesla | | Run in the car: a 2022 Model 3 (AMD MCU) with an iPhone 15 Pro |
+
+Our F50 shipped with stock firmware **B13**. For flashing, rooting and going back to Android, use mu300-linux's own documentation only; this repository gives no such steps and makes no claim about which firmware versions can be flashed; upstream DashPlay's flashing scripts for stock B16 were never used here and have been removed. In the car, give it 5 V at 3 A or more from a port that stays powered through ignition, a short thick cable, a heatsink, and a spot out of the sun: heat and power are the two biggest risks of an F50 in a car. Whether DuckDNS's update API is reachable over a Chinese SIM is unverified, which is why the DNSPod route exists.
+
+AutoPlay is not an Apple-certified product, and nothing in this repository, its packages, docs or tests contains identity material, nor does the software download any. It only reads the files you place in `/opt/autoplay/identity/offline-mfi/`. Shared identities circulating publicly may be revoked at any time; how to obtain a legitimate one is outside this project's scope (`docs/SECURITY.md`, `NOTICE.md`).
+
+**In the car** there are three settings: join the box's Wi-Fi and turn on "Remain connected in Drive" (otherwise Wi-Fi drops as soon as you leave Park); pair the iPhone over Bluetooth and make it the media source; bookmark `https://<your domain>/`.
+
+## Installing and using it
+
+If the command line is not your thing, hand the [AI install guide](交付资料/AI安装说明.md) to an AI assistant: it walks you through the install one step at a time, in your language, without flashing anything and without ever seeing your passwords or identity files. It is the guide the box's settings page means when it says the CarPlay identity files are missing. The full procedure is in the [install guide](交付资料/AutoPlay-1.7.2-安装使用说明.md) (Chinese); here is the outline. Download the four apk packages from the [latest release](https://github.com/wz980305/AutoPlay/releases/latest), `autoplay` (the program, installed under `/opt/autoplay`), `autoplay-jre` (a jlink-trimmed Temurin 21), `luci-app-autoplay` and its Chinese translation, and check them against `SHA256SUMS` (or build them yourself as `docs/BUILD.md` describes). Copy them to the box, `apk add` them, run `board_zte_f50.py --setup` once so the F50's Bluetooth uses the private BlueZ (do not `apk add bluez-daemon`; it pulls in mismatched kernel modules), place the identity files, restart the service. The install script moves the LAN to 100.96.0.1, sets the 5 GHz radio to CN / 149, and keeps any channel in 149–165 you chose in LuCI.
+
+After that there are three places to look and change things:
+
+- `https://<your domain>/` is the **viewer**, the page the car opens. Waiting, connecting and reconnecting states are written on the page; once the picture is up, the 「AutoPlay」 icon on the CarPlay home screen opens the settings panel, as does the 「AutoPlay」 row on the waiting screen.
+- `http://100.96.0.1:18080/` is the **AutoPlay settings** page (「AutoPlay 设置」, also reached from the panel's 「连接 → AutoPlay 设置」), with four categories on the left: *iPhone* (the hotspot–box–iPhone chain at a glance, adding and removing iPhones; the pairing code is confirmed here), *网络* (the AutoPlay hotspot, the addresses the car opens, certificate expiry), *更新* (checking for and installing a new version) and *高级* (the box's temperature, a diagnostics download, a factory reset). Opened from the panel, the ‹ back button at the top left returns there; it works without JavaScript.
+- `http://100.96.0.1/` is **LuCI**; under Services → AutoPlay there are four tabs: Network, iPhone, Custom domain (DuckDNS / DNSPod credentials), Program update.
+
+The box checks GitHub once a day for a new signed release (`docs/RELEASE.md`); before upgrading it backs up pairings, certificate and settings and downloads the way back, and it rolls back by itself if the new version does not come up. A box still on a version before 1.3.1 is updated by hand once (the newer versions carry the project's own public key); after that no computer is needed. Pairings, certificates and identity stay under `/opt/autoplay/`.
+
 ## Why this route
 
 A Tesla has no CarPlay and takes no third-party apps, but it does have a usable browser. So every existing approach is "show, in the browser, a CarPlay rendered somewhere else": a Raspberry Pi or an Android box in the car, or an old phone as a relay. Each needs a device of some size, a cable of some length, and an answer to heat and power.
@@ -16,47 +55,50 @@ So the project has exactly one target: one F50, one Tesla, one iPhone. Other car
 
 ## How a frame reaches the screen
 
-In the car the F50 runs a 5 GHz hotspot with its LAN fixed at 100.96.0.1/24 (a Tesla's browser refuses private addresses such as 192.168.x.x but accepts the 100.64/10 range). When the iPhone comes near, the box hands it the hotspot's name and password over Bluetooth iAP2; the iPhone joins and then does what it does with any CarPlay head unit: accessory authentication, resolution negotiation, video.
+```mermaid
+flowchart LR
+    P["iPhone"]
+    B["ZTE F50<br>AutoPlay receiver"]
+    C["Tesla's browser<br>WebCodecs decode"]
+    S["Tesla's Bluetooth"]
+    P -->|"Bluetooth iAP2: hotspot name and password"| B
+    P -->|"5 GHz Wi-Fi: H.264 / H.265 picture"| B
+    B -->|"WSS: every frame forwarded as is"| C
+    C -.->|"touch"| B
+    B -.->|"touch"| P
+    P -->|"music, prompts, calls, Siri"| S
+```
 
-Every H.264 or H.265 frame the JVM receiver gets is pushed, unchanged, over one WSS connection to the page open in the car's browser. The page decodes it with WebCodecs onto a canvas; every touch on that canvas travels back to the iPhone. When the browser window changes shape (the car's bottom bar hidden or shown, say) the page has the iPhone draw at the new size instead of stretching the old picture.
+In the car the F50 runs a 5 GHz hotspot. When the iPhone comes near, the box hands it the hotspot's name and password over Bluetooth iAP2; the iPhone joins and then does what it does with any CarPlay head unit: accessory authentication, resolution negotiation, video.
 
-Sound does not take this path. The receiver offers the iPhone no audio formats at all, so the iPhone falls back to its non-CarPlay rule and sends music, navigation prompts, calls and Siri to the Bluetooth device it is connected to, which is the Tesla. The car's native media card and wheel controls keep working, the page is silent, and there is no "tap to enable sound" step. 1.1.0 made this the default and kept an alternative in which the page played the prompts; once the owner had confirmed in the car that Bluetooth works, 1.3.0 removed the alternative together with every line of audio code in the page, which no longer needs Web Audio at all (`docs/AUDIO.md`). Nor can the page play music: a moving Tesla answers a music-playing page with a "video is audio-only" banner that resizes the page, and CarPlay renegotiates every few seconds.
+Every H.264 or H.265 frame the JVM receiver gets is pushed, unchanged, over one WSS connection to the page open in the car's browser. The page decodes it with WebCodecs onto a canvas; every touch on that canvas travels back to the iPhone.
 
-The car opens `https://<your domain>/`, and its address bar shows the name alone (since 1.6.8; since 1.6.9 the box answers the name with AutoPlay's own address 100.96.0.2, whose port 443 leads to the viewer, and leaves the router's 100.96.0.1 as OpenWrt has it; the viewer's own port is still 18443, and the old address `https://<your domain>:18443/` opens as before). The domain is your own (DuckDNS or Tencent DNSPod); the certificate comes from Let's Encrypt via acme.sh on the box, DNS-01, no open ports; the box's dnsmasq resolves the name to 100.96.0.2 (100.96.0.1 up to 1.6.8). That is why a SIM is not optional: issuing and renewing need the internet, and a Tesla will not stay on a Wi-Fi network that has none.
+Sound does not take this path. The receiver offers the iPhone no audio formats at all, so the iPhone falls back to its non-CarPlay rule and sends music, navigation prompts, calls and Siri to the Bluetooth device it is connected to, which is the Tesla. The page is silent, and there is no "tap to enable sound" step (`docs/AUDIO.md`). Nor can the page play music: a moving Tesla answers a music-playing page with a "video is audio-only" banner that resizes the page, and CarPlay renegotiates every few seconds.
+
+The car opens `https://<your domain>/`, and its address bar shows the name alone. The box answers that name with AutoPlay's own address 100.96.0.2, whose port 443 leads to the viewer (the viewer's own port is still 18443, and the old address with the port opens as before), and leaves the router's 100.96.0.1 as OpenWrt has it. The certificate comes from Let's Encrypt via acme.sh on the box, DNS-01, no open ports.
 
 The fuller architecture is in `docs/ARCHITECTURE.md`, every "why" in `docs/DECISIONS.md`, and the Tesla browser's constraints together with what we confirmed in the car in `docs/TESLA.md` (all in Chinese).
 
+## The Tesla browser's limits, and what AutoPlay does
+
+| Limit | What AutoPlay does |
+| --- | --- |
+| The browser refuses private addresses such as 192.168.x.x | The LAN is fixed at 100.96.0.1/24; the 100.64/10 range opens |
+| The car will not stay on a Wi-Fi network without internet | The F50 gets online with its SIM and answers the car's connectivity check |
+| The car finds the hotspot only on 5 GHz channels 149–165, which the image's country code (TR) does not have | The install sets the hotspot to CN / 149 |
+| A self-signed certificate brings a warning, and the address shows a port | A domain of your own with a Let's Encrypt certificate; the address bar shows the name alone |
+| The car's window changes shape (the bottom bar hidden or shown) | The iPhone draws at the new size; the picture is not stretched |
+| An iPhone that drops off the hotspot does not come back by itself | The box invites it back over Bluetooth within about 6 s |
+
+The car's position can also go to CarPlay navigation (off by default): the iPhone uses bad car positions as readily as good ones, so only fresh, continuous fixes are sent and otherwise nothing; the datum defaults to "automatic", GCJ-02 in mainland China (`docs/LOCATION.md`).
+
 ## Where things stand
 
-**1.0.0 (2026-11-02) ran in a 2022 Model 3 (AMD MCU):** wireless CarPlay from an iPhone 15 Pro on iOS 27.2, picture, touch and navigation prompts, shown in the car's browser through the F50, with an HTTPS certificate from Let's Encrypt issued over a Chinese SIM via the DNSPod route. The same day settled two facts: this car finds the hotspot only on 5 GHz channels 149–165, which the mu300-linux image's country code (TR) does not have, so the package sets the radio to CN / 149; and the car's browser opened the own-domain page without a certificate warning.
+**1.0.0 (2026-11-02) ran in a 2022 Model 3 (AMD MCU):** wireless CarPlay from an iPhone 15 Pro on iOS 27.2, picture, touch and navigation prompts, shown in the car's browser through the F50, with an HTTPS certificate from Let's Encrypt issued over a Chinese SIM via the DNSPod route; the car's browser opened the own-domain page without a certificate warning.
 
-**1.1.0** moved all sound to the Tesla's Bluetooth by default and brought in the reliability fixes upstream DashPlay made in the car in late October and early November: unblocking rfkill when the F50's Bluetooth controller comes up, a generation guard in the pairing agent, a full idle grace for every new connection, automatic removal of a corrupt AppCDS archive, and waiting for the network before asking for a certificate. **1.2.0** changed no behaviour, only the interface: both pages were checked screen by screen at the car browser's real window shapes (773×601 windowed, 1256×706 borderless, in CSS pixels), the viewer's five dropdowns became a large in-page option sheet, the box's settings page moved to the same type and touch scale, the pairing code and its buttons sit above the fold, and removing a phone or installing an update no longer depends on the browser's `confirm()` box (`docs/UI-1.2.0.md`). **1.3.0** works through the owner's list after a week in the car: the settings panel is brought in line with iOS Settings (a coloured icon, a label and the current value on every row, no small print), the page's sound and the fallback controls are gone, the box page no longer announces "upstream online", and the on-screen keyboard that sometimes appeared when the browser was brought back is addressed by never letting the canvas hold focus (`docs/UI-1.3.0.md`).
-
-Since **1.3.1** every release is compiled and tested by GitHub Actions, signed and published, and the box updates itself from its settings page (`docs/RELEASE.md`). **1.4.0** can hand the Tesla's position to the iPhone for CarPlay navigation (off by default); the design comes from research rather than trial in the car: the iPhone uses bad car positions as readily as good ones, so only fresh, continuous fixes are sent and otherwise nothing (`docs/LOCATION.md`). **1.4.1** borrows from DashPlay 11.04: after an unexpected wireless drop the box invites that iPhone back once, and a picture stream stuck mid-frame reconnects within 10 s; the box settings page is laid out again for each window shape and keeps its top bar for things that need action. **1.4.2** fetches online updates through the GitHub API first (github.com's download links answered 502 on the owner's network). **1.4.3** makes the drive log more complete (each temperature zone, throttling, the page's whole report). **1.5.0**: the datum defaults to "automatic" (GCJ-02 in mainland China, as an owner measured on a China-market Model 3); the box page was rebuilt to look like the CarPlay page's settings panel, and the waiting screen, the settings panel and the box page now have day and night colours that follow the night-mode setting (`docs/UI-1.5.0.md`); the box page shows its temperature and warns while it is throttled for heat; and AutoPlay comes back by itself after a mu300-linux system update. **1.5.1** puts the settings panel's title and "Done" where the box page has its title and back button (with the content on a wide screen, the same sizes on a phone). **1.5.2** renames the "performance mode" switch to "enhanced mode" (「增强模式」). **1.5.3** gives the box's update check one 60-second limit, asks the mirror when GitHub stalls, and shows the result on the page by itself. **1.6.0** brings both pages in line with Apple's Human Interface Guidelines: title bars, option menus, alerts and notices as iOS has them, only small text that says something, and names that begin with AutoPlay. **1.6.1** names the CarPlay icon and panel 「AutoPlay」 with a new icon, and the box page 「AutoPlay 设置」. **1.6.2** drops the alerts: every notice is a capsule that needs no tap and goes by itself. **1.6.3** fixes Bluetooth that never came up on mu300-linux 25.12.6: the box asks the Bluetooth service to power on directly instead of running bluetoothctl, which crashes on that system. **1.6.4** takes 「兼容性检测」 (the compatibility check) back to the panel, and keeps 「AutoPlay 设置」 on screen while an upgrade restarts the box, showing the result when it is done. **1.6.5** makes 「日落到日出」 (sunset to sunrise) the night mode, switching when an iPhone on Automatic appearance does. **1.6.6** removes borderless mode, which did nothing for driving. **1.6.7** has a page left open in the car reload itself after the box is upgraded, and keeps the two sound-related lines in the diagnostic record. **1.6.8** lets the car open `https://<your domain>/`, so the address bar shows the name alone, without a port; the port itself is unchanged and the old address still works. **1.6.9** puts that address on AutoPlay's own address, 100.96.0.2, and leaves the router's 100.96.0.1 as OpenWrt has it. **1.6.10** brings the fixes of a full code review (a crash's last log lines are kept, the Tesla-check address is put back when something removes it) and records the iPhone's call, Siri and navigation states in the diagnostic record. **1.7.0** lets passing notices float over the page, so neither page moves by itself, and an update cut short by a power loss no longer reads as still running. **1.7.1** invites the iPhone back within about 6 s of it dropping off the hotspot instead of waiting for the connection to time out, records who joins and leaves the hotspot, sets up CarPlay for a paired iPhone only (a malformed message can no longer bring the receiver down), and keeps the release key apart from the build. **1.7.2** says whether a failed online update failed to install or failed to start and keeps apk's own words in the diagnostic record, which now also records each update step and each correction of the clock, and no longer the Bluetooth addresses or the hotspot's name.
+Since then: sound goes to the Tesla's Bluetooth by default (1.1.0); both pages were rebuilt screen by screen at the car browser's real window shapes (from 1.2.0; the settings panel brought in line with iOS Settings in 1.3.0, with Apple's Human Interface Guidelines in 1.6.0, and every notice a capsule that goes by itself since 1.6.2); every release is signed by GitHub Actions and the box updates itself with one tap (since 1.3.1); the car's position can go to CarPlay navigation (1.4.0); the pages have day and night colours (1.5.0); the box invites the iPhone back after an unexpected drop or when it leaves the hotspot (1.4.1, 1.7.1); and the diagnostic record has grown release by release (1.4.3, 1.6.10, 1.7.2). The current release, **1.7.2**, says why an online update failed, and its diagnostic record no longer contains Bluetooth addresses or the hotspot's name. Every release's changes are in [CHANGELOG.md](CHANGELOG.md).
 
 Still to confirm in the car: the keyboard fix (its trigger could not be reproduced on a bench); for car location, how often the browser reports a new position while driving (the datum was checked by an owner against the iPhone's Compass on one China-market Model 3 and defaults to "automatic" since 1.5.0; pick it by hand if another model or firmware differs); how 1.5.0's day and night colours and the box page's back button behave in the car's browser (checked only in a desktop browser at the car's window sizes); and the reinstall of AutoPlay after a mu300-linux system update (not yet run on a real device). Other known, untouched items are listed at the end of each release in `CHANGELOG.md`. There is no long-term soak data yet.
-
-## What you need
-
-**A ZTE F50**, model MU300. Ours shipped with stock firmware **B13** and runs [mu300-linux](https://github.com/dikeckaan/mu300-linux)'s OpenWrt 25.12 image (vendor 5.4 kernel). For flashing, rooting and going back to Android, use mu300-linux's own documentation only; this repository gives no such steps and makes no claim about which firmware versions can be flashed; upstream DashPlay's flashing scripts for stock B16 were never used here and have been removed. In the car, give it 5 V at 3 A or more from a port that stays powered through ignition, a short thick cable, a heatsink, and a spot out of the sun: heat and power are the two biggest risks of an F50 in a car.
-
-**A SIM with data**, for the reasons above. **A domain of your own**: a DuckDNS subdomain, or a domain hosted at Tencent DNSPod (whether DuckDNS's update API is reachable over a Chinese SIM is unverified, which is why the DNSPod route exists).
-
-**A CarPlay accessory identity** (`identity.pk8` and `certificate.p7b`). CarPlay requires accessories to pass Apple's MFi authentication; AutoPlay is not an Apple-certified product, and nothing in this repository, its packages, docs or tests contains identity material, nor does the software download any. It only reads the files you place in `/opt/autoplay/identity/offline-mfi/`. Shared identities circulating publicly may be revoked at any time; how to obtain a legitimate one is outside this project's scope (`docs/SECURITY.md`, `NOTICE.md`).
-
-**In the car** there are three settings: join the box's Wi-Fi and turn on "Remain connected in Drive" (otherwise Wi-Fi drops as soon as you leave Park); pair the iPhone over Bluetooth and make it the media source; bookmark `https://<your domain>/`.
-
-## Installing and using it
-
-The full procedure is in the [install guide](交付资料/AutoPlay-1.7.2-安装使用说明.md) (Chinese); here is the outline. If the command line is not your thing, hand the [AI install guide](交付资料/AI安装说明.md) to an AI assistant: it walks you through the install one step at a time, in your language, without flashing anything and without ever seeing your passwords or identity files. It is the guide the box's settings page means when it says the CarPlay identity files are missing. On a computer, build the receiver (JDK 21 + Gradle) and the viewer page (Node), then use the OpenWrt Docker SDK to produce four apk packages: `autoplay` (the program, installed under `/opt/autoplay`), `autoplay-jre` (a jlink-trimmed Temurin 21), `luci-app-autoplay` and its Chinese translation. Copy them to the box, `apk add` them, run `board_zte_f50.py --setup` once so the F50's Bluetooth uses the private BlueZ (do not `apk add bluez-daemon`; it pulls in mismatched kernel modules), place the identity files, restart the service. The install script moves the LAN to 100.96.0.1, sets the 5 GHz radio to CN / 149, and keeps any channel in 149–165 you chose in LuCI.
-
-After that there are three places to look and change things:
-
-- `https://<your domain>/` is the **viewer**, the page the car opens. Waiting, connecting and reconnecting states are written on the page; the waiting screen has an 「AutoPlay」 row, and once the picture is up the 「AutoPlay」 icon on the CarPlay home screen opens the same panel: night mode, language, CarPlay content size, frame rate, codec, and a few compatibility switches.
-- `http://100.96.0.1:18080/` is the **AutoPlay settings** page (「AutoPlay 设置」, reached from the CarPlay page's 「AutoPlay → 连接 → AutoPlay 设置」; 「AutoPlay 盒子」 in 1.6.0), for the owner. Since 1.5.0 it looks like the CarPlay page's 「AutoPlay」 panel, with four categories on the left: *iPhone* (the hotspot–box–iPhone chain at a glance, adding and removing iPhones; the pairing code is confirmed here), *网络* (the AutoPlay hotspot handed to the iPhone, the addresses the car opens, certificate expiry), *更新* (checking for and installing a new version) and *高级* (the box's temperature, a diagnostics download, a factory reset). Like the CarPlay page's waiting screen and panel, its colours follow CarPlay's day or night; opened from the panel, the ‹ back button at the top left returns there. It works without JavaScript.
-- `http://100.96.0.1/` is **LuCI**; under Services → AutoPlay there are four tabs: Network, iPhone, Custom domain (DuckDNS / DNSPod credentials), Program update.
-
-Since 1.3.1 every version is a signed GitHub Release (`docs/RELEASE.md`): the box checks once a day, announces a new version on its settings page and in LuCI, and on "upgrade now" backs up pairings, certificate and settings, downloads the way back first, installs, and rolls back by itself if the new version does not come up. A box still on an earlier version is updated by hand once, to 1.3.1 or later (which carry the project's own public key); after that no computer is needed. Pairings, certificates and identity stay under `/opt/autoplay/`.
 
 ## What is in the repository
 
@@ -67,6 +109,14 @@ Since 1.3.1 every version is a signed GitHub Release (`docs/RELEASE.md`): the bo
 `openwrt/` holds the package definitions for the apks above and the LuCI app, from openwrt-dashplay. `tools/` is new here: `probe/`, a single HTML file that measures the car browser's capabilities when opened in it; `f50/`, hardening and measurement scripts; `car/`, a method for measuring touch latency. `docs/` covers architecture, decisions, build, test, the Tesla specifics, audio, security and the two interface iterations.
 
 `docs/BUILD.md` says how to build and `docs/TEST.md` how to test (238 box-side unit tests, four viewer check scripts, the install script's and tools' own tests, all runnable on a desktop).
+
+## Taking part
+
+Stars, issues and pull requests are all welcome.
+
+- **Something wrong?** Open an [issue](https://github.com/wz980305/AutoPlay/issues) with your car and its MCU, your iPhone model and iOS version, and the AutoPlay version, and attach the diagnostic record from 「AutoPlay 设置 → 高级」. Since 1.7.2 it leaves out Bluetooth addresses and the hotspot's name; read it through before posting anyway, and never post domain credentials or identity files.
+- **Want to change the code?** Read the reasons behind each decision in `docs/DECISIONS.md` first, run the tests as `docs/TEST.md` describes, then open a pull request.
+- **Find it useful?** A star helps other Tesla owners find it.
 
 ## Origins and license
 
