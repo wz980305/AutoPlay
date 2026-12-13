@@ -23,10 +23,10 @@ from html import escape
 # capsule takes the page's colours (--cap*): by day it was the night's dark pill on a light page.
 DARK = ("--bg:#000;--cell:#1C1C1E;--press:#3A3A3C;--sep:rgba(84,84,88,.6);--label:#FFF;--secondary:rgba(235,235,245,.72);"
         "--tint:#0091FF;--btn:#0066D6;--green:#30D158;--green-text:#30D158;--orange:#FF9230;--red:#FF4245;--fill:rgba(120,120,128,.24);"
-        "--chev:rgba(235,235,245,.55);--cap:rgba(20,20,22,.88);--cap-fg:#fff;--cap-edge:rgba(255,255,255,.28);color-scheme:dark")
+        "--chev:rgba(235,235,245,.55);--seg:#636366;--tile-blue:#0091FF;--tile-green:#30D158;--tile-orange:#FF9230;--tile-red:#FF4245;--cap:rgba(20,20,22,.88);--cap-fg:#fff;--cap-edge:rgba(255,255,255,.28);color-scheme:dark")
 LIGHT = ("--bg:#F2F2F7;--cell:#FFF;--press:#D1D1D6;--sep:rgba(60,60,67,.24);--label:#000;--secondary:rgba(60,60,67,.74);"
          "--tint:#0088FF;--btn:#007AFF;--green:#34C759;--green-text:#008932;--orange:#FF8D28;--red:#FF383C;--fill:rgba(120,120,128,.14);"
-         "--chev:rgba(60,60,67,.55);--cap:rgba(255,255,255,.94);--cap-fg:#000;--cap-edge:rgba(0,0,0,.08);color-scheme:light")
+         "--chev:rgba(60,60,67,.55);--seg:#FFF;--tile-blue:#0088FF;--tile-green:#34C759;--tile-orange:#FF8D28;--tile-red:#FF383C;--cap:rgba(255,255,255,.94);--cap-fg:#000;--cap-edge:rgba(0,0,0,.08);color-scheme:light")
 # The activity indicator (2026-12-13): eight spokes fading round the circle, turned a spoke at a time - the indicator of
 # Apple's platforms, drawn here; a mask over the text colour. The CarPlay page's .spinner is the same drawing.
 SPOKES = ("url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23000' "
@@ -38,7 +38,7 @@ SPOKES = ("url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' vi
 STYLE = """
 /* Which colours: the theme the CarPlay page handed over (data-theme, set by THEME below) wins; without one the
    browser's own preference decides. */
-:root{@LIGHT@;--radius:.75rem;--hit:3.6rem;--hit2:3.2rem;--s1:.5rem;--s2:.75rem;--s3:1rem;--s4:1.5rem;--s5:2rem;--bar:4.75rem;
+:root{@LIGHT@;--on-tint:#fff;--radius:.75rem;--hit:3.6rem;--hit2:3.2rem;--s1:.5rem;--s2:.75rem;--s3:1rem;--s4:1.5rem;--s5:2rem;--bar:4.75rem;
 font-size:clamp(20px,2.78vmin,24px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){@DARK@}}
 :root[data-theme=dark]{@DARK@}
@@ -81,7 +81,7 @@ button.done{border:0;font:inherit;font-weight:inherit;cursor:pointer}
 .banner{display:flex;align-items:flex-start;gap:var(--s2);border-radius:var(--radius);padding:var(--s2) var(--s3);margin:0;background:var(--cell);line-height:1.4}
 .banner+.banner{margin-top:var(--s1)}
 .banner::before{content:"!";flex:none;width:1.5rem;height:1.5rem;margin-top:.1rem;border-radius:50%;display:grid;place-items:center;
-background:var(--orange);color:#fff;font-size:1rem;font-weight:700;line-height:1}
+background:var(--orange);color:var(--on-tint);font-size:1rem;font-weight:700;line-height:1}
 .banner.bad::before{background:var(--red)} .banner.ok::before{content:"\\2713";background:var(--green)}
 
 /* Categories and their pages. The pages are all in the document; the address's fragment picks one (:target), so a
@@ -94,13 +94,13 @@ padding:var(--s3) max(var(--s4),env(safe-area-inset-right)) max(var(--s4),env(sa
 .nav a{display:flex;align-items:center;justify-content:space-between;gap:var(--s1);min-height:var(--hit);border-radius:var(--radius);padding:var(--s2) var(--s3);
 font-weight:500;background:var(--cell);color:var(--label);text-decoration:none}
 .nav a:active{background:var(--press)}
-.nav i{flex:none;min-width:1.5rem;height:1.5rem;padding:0 .4rem;border-radius:.75rem;background:var(--red);color:#fff;font:600 .85rem/1.5rem system-ui,sans-serif;font-style:normal;text-align:center}
+.nav a>span{display:contents} .nav i{flex:none;min-width:1.5rem;height:1.5rem;padding:0 .4rem;border-radius:.75rem;background:var(--red);color:#fff;font:600 .85rem/1.5rem system-ui,sans-serif;font-style:normal;text-align:center}
 .pane{grid-column:2;grid-row:1;min-width:0;display:none;scroll-margin-top:100vh}
 .pane.first,.pane:target{display:block}
 .pane:target~.pane.first{display:none}
-.nav a.first{background:var(--tint);color:#fff}
+.nav a.first{background:var(--tint);color:var(--on-tint)}
 .pane:target~.nav a.first{background:var(--cell);color:var(--label)}
-#iphone:target~.nav a.first,#net:target~.nav a[href="#net"],#update:target~.nav a[href="#update"],#more:target~.nav a[href="#more"]{background:var(--tint);color:#fff}
+#iphone:target~.nav a.first,#net:target~.nav a[href="#net"],#update:target~.nav a[href="#update"],#more:target~.nav a[href="#more"]{background:var(--tint);color:var(--on-tint)}
 .pane>.group-title:first-child{margin-top:.25rem}
 /* A group without a title (1.6.0: none repeats its category's name) keeps the distance a title gave it. */
 section>.group:first-child{margin-top:var(--s4)}
@@ -131,6 +131,13 @@ button.cell,a.cell,label.cell,summary.cell{cursor:pointer}
 button.cell:active,a.cell:active,label.cell:active,summary.cell:active{background:var(--press)}
 .cell.action{color:var(--tint);justify-content:center;font-weight:500}
 .cell.destructive{color:var(--red);justify-content:center;font-weight:500}
+/* A row that does something rather than open a page (「下载诊断记录」, 2026-12-13): its name in the tint and no
+   chevron, which means "a page under this one" (HIG Lists and tables: the disclosure indicator is for drilling in). */
+a.cell.act .main b{color:var(--tint)}
+/* A phone's own actions, unfolded under it, start where its name does, as rows under it (2026-12-13): centred across
+   the card they looked like 「添加 iPhone」, which belongs to the whole list. */
+details>.inner{margin-left:3.75rem}
+details>.inner .cell.action,details>.inner .cell.destructive{justify-content:flex-start;padding-left:0}
 .cell a{color:var(--tint);text-decoration:none}
 .cell a:active,.banner a:active{opacity:.5}   /* a link needs a press state too (2026-12-13, HIG Buttons) */
 .chev{flex:none;display:block}
@@ -138,10 +145,16 @@ button.cell:active,a.cell:active,label.cell:active,summary.cell:active{backgroun
 transition:transform .2s ease-out}   /* a row that unfolds turns its chevron (2026-12-13), as the panel's */
 details[open]>summary .chev::after{transform:rotate(45deg)}
 summary{list-style:none} summary::-webkit-details-marker{display:none}
-.tile{width:2rem;height:2rem;flex:none;border-radius:.45rem;display:grid;place-items:center;color:#fff;background:#8E8E93}
+.tile{width:2rem;height:2rem;flex:none;border-radius:.45rem;display:grid;place-items:center;color:#fff;--tile:#8E8E93;background:var(--tile)}
 .tile svg{width:1.25rem;height:1.25rem}
-.tile.blue{background:var(--tint)} .tile.green{background:var(--green)} .tile.orange{background:var(--orange)}
-.tile.red{background:var(--red)} .tile.gray{background:#8E8E93} .tile.indigo{background:#6155F5}
+.tile.blue{--tile:var(--tile-blue)} .tile.green{--tile:var(--tile-green)} .tile.orange{--tile:var(--tile-orange)}
+.tile.red{--tile:var(--tile-red)} .tile.gray{--tile:#8E8E93} .tile.indigo{--tile:#6155F5}
+/* The filled glyphs (TILES, ICONS; 2026-12-13): shapes in the glyph's colour, lines (s) as wide as the text's strokes,
+   wider (w) where a line is the whole glyph, a line through a shape (cut) in the tile's colour, corners rounded (r). */
+.tile svg,.glyph svg{fill:currentColor;stroke:none}
+svg .s{fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round} svg .s.w{stroke-width:2.6}
+svg .cut{fill:none;stroke:var(--tile);stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round} svg .cut.w{stroke-width:2.2}
+svg .r{stroke:currentColor;stroke-width:1.2;stroke-linejoin:round}
 .spin{width:1.4rem;height:1.4rem;margin:0 .3rem;flex:none;background:currentColor;-webkit-mask:@SPOKES@;mask:@SPOKES@;animation:spin .8s steps(8) infinite}
 /* Still looking while some are listed (2026-12-13): the indicator beside the group's title, as iOS's Bluetooth list. */
 .group-title .spin{display:inline-block;vertical-align:-.15em;width:1rem;height:1rem;margin:0 0 0 .5rem}
@@ -158,9 +171,9 @@ input::placeholder{color:var(--secondary)}
 .node{min-width:0;padding:0 .25rem;text-align:center}
 .node .glyph{width:2.8rem;height:2.8rem;margin:0 auto .4rem;border-radius:50%;display:grid;place-items:center;background:var(--fill);color:var(--secondary)}
 .node .glyph svg{width:1.6rem;height:1.6rem}
-.node.on .glyph{background:var(--green);color:#fff}
-.node.wait .glyph{background:var(--orange);color:#fff}
-.node.bad .glyph{background:var(--red);color:#fff}
+.node.on .glyph{background:var(--green);color:var(--on-tint)}
+.node.wait .glyph{background:var(--orange);color:var(--on-tint)}
+.node.bad .glyph{background:var(--red);color:var(--on-tint)}
 .node .name{font-size:1.1rem;font-weight:500;line-height:1.3;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow-wrap:anywhere}
 .node .state{font-size:1rem;color:var(--secondary)}
 .link{position:absolute;top:calc(var(--s3) + 1.3rem);height:.2rem;border-radius:.1rem;background:var(--fill)}
@@ -203,23 +216,38 @@ box-shadow:0 8px 30px rgba(0,0,0,.2);animation:rise .3s cubic-bezier(.2,.8,.2,1)
 .code{font:600 3.2rem/1.1 -apple-system,"SF Pro Display",system-ui,sans-serif;letter-spacing:.15em;text-align:center;
 font-variant-numeric:tabular-nums;padding:var(--s3) var(--s3) var(--s2);margin:0}
 
-/* Under 760 px, as the panel: the categories in a row above the page. Phone sizes come last, after the rules they
-   override (same specificity, later in the sheet). */
+/* Under 760 px, as the panel: the categories in a row above the page, one segmented control (2026-12-13, iOS's: a
+   capsule track, the chosen segment raised in it; four separate buttons until then). Phone sizes come last, after
+   the rules they override (same specificity, later in the sheet). */
 @media (max-width:760px){header>div{padding-left:var(--s3);padding-right:var(--s3)} h1{font-size:1.4rem}
 .alerts{padding:var(--s2) var(--s3) 0}
 .layout{grid-template-columns:minmax(0,1fr);row-gap:var(--s2);padding:var(--s2) var(--s3) var(--s5)}
-.nav{position:static;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s1);padding:0}
-.nav a{position:relative;min-width:0;min-height:var(--hit2);padding:var(--s1);justify-content:center;font-size:1rem;text-align:center}
-/* The count on a category's corner, as on an app's icon: beside the name it broke 「更新」 in two on a phone (review
-   2026-11-29). */
-.nav i{position:absolute;top:-.35rem;right:-.35rem;min-width:1.25rem;height:1.25rem;padding:0 .3rem;border-radius:.625rem;font-size:.75rem;line-height:1.25rem}
+.nav{position:static;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;padding:.2rem;border-radius:calc(var(--hit2) / 2);background:var(--fill)}
+.nav a{position:relative;min-width:0;min-height:calc(var(--hit2) - .4rem);padding:var(--s1);justify-content:center;font-size:1rem;text-align:center;
+border-radius:calc(var(--hit2) / 2 - .2rem);background:transparent}
+.nav a.first,#iphone:target~.nav a.first,#net:target~.nav a[href="#net"],#update:target~.nav a[href="#update"],#more:target~.nav a[href="#more"]{background:var(--seg);color:var(--label);font-weight:600;box-shadow:0 1px 4px rgba(0,0,0,.18)}
+.pane:target~.nav a.first{background:transparent;font-weight:500;box-shadow:none}
+/* The count beside its category's name, outside the flow: in the flow it broke 「更新」 in two on a phone (review
+   2026-11-29); on the segment's corner (until 2026-12-13) it stood on the control's edge, between two segments. */
+.nav a>span{display:block;position:relative}
+.nav i{position:absolute;top:50%;left:100%;margin-left:.3rem;transform:translateY(-50%);min-width:1.25rem;height:1.25rem;padding:0 .3rem;border-radius:.625rem;font-size:.75rem;line-height:1.25rem}
 .pane{grid-column:1;grid-row:2} .pane>.group-title:first-child{margin-top:var(--s2)} .pane>.chain:first-child{margin-top:0}
 .flow{padding:var(--s2) var(--s3) var(--s5)}}
-@media (max-width:480px){h1{font-size:1.3rem} .tile{width:1.75rem;height:1.75rem} .tile svg{width:1.1rem;height:1.1rem}
+@media (max-width:480px){h1{font-size:1.3rem} .tile{width:1.75rem;height:1.75rem} .tile svg{width:1.1rem;height:1.1rem} details>.inner{margin-left:3.5rem}
 .node{padding:0 .15rem} .node .glyph{width:2.6rem;height:2.6rem} .node .glyph svg{width:1.5rem;height:1.5rem} .node .name{font-size:1rem} .node .state{font-size:.85rem;line-height:1.35}
 .link{top:calc(var(--s3) + 1.2rem)} .link.a{left:calc(16.667% + 1.7rem);right:calc(50% + 1.7rem)} .link.b{left:calc(50% + 1.7rem);right:calc(16.667% + 1.7rem)}
 .code{font-size:2.6rem}
 label.cell{flex-direction:column;align-items:stretch;gap:.5rem} label.cell input{flex:none;text-align:left;padding:.5rem .75rem;border-radius:.5rem;background:var(--fill)}}
+/* Increase Contrast (2026-12-13, HIG Color: every colour in light, dark and increased contrast): Apple's
+   increased-contrast system colours and stronger greys and lines. The tiles keep their colours, having tokens of
+   their own (iOS's Settings icons do not change); by night, words and glyphs on a colour fill turn black (--on-tint),
+   the colours being lighter.
+   The CarPlay page's panel has the same values. */
+@media (prefers-contrast:more){
+:root{--secondary:rgba(60,60,67,.88);--chev:rgba(60,60,67,.75);--sep:rgba(60,60,67,.5);--tint:#1E6EF4;--green:#008932;--green-text:#008932;--red:#E9152D;--orange:#C55300}
+:root[data-theme=dark]{--secondary:rgba(235,235,245,.86);--chev:rgba(235,235,245,.75);--sep:rgba(84,84,88,.95);--tint:#5CB8FF;--green:#4AD968;--green-text:#4AD968;--red:#FF6165;--orange:#FFA056;--on-tint:#000}
+.nav i{background:#E9152D;color:#fff}}
+@media (prefers-contrast:more) and (prefers-color-scheme:dark){:root:not([data-theme=light]){--secondary:rgba(235,235,245,.86);--chev:rgba(235,235,245,.75);--sep:rgba(84,84,88,.95);--tint:#5CB8FF;--green:#4AD968;--green-text:#4AD968;--red:#FF6165;--orange:#FFA056;--on-tint:#000}}
 /* A window too low to hold the bar and the four categories at once (a phone on its side): nothing stays put, the
    page scrolls as a whole. The Tesla's lowest window is 560 px. */
 @media (max-height:479px){header,.nav{position:static}}
@@ -289,17 +317,16 @@ SCRIPT = ('<script>(function(){var out=document.querySelector("a.done.back");'
           'var b=f.querySelector("button[name=action]");if(b)b.click()}addEventListener("hashchange",auto);auto();'
           'addEventListener("hashchange",mark);mark()})()</script>')
 
+# The chain's glyphs, filled (2026-12-13, 「图标格改用实心字形」): solid shapes, lines as wide as the text's strokes. A
+# hole is an even-odd subpath, never a line in a background colour: a station's circle can be translucent.
 ICONS = {
-    "box": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
-           'stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="7.5" rx="2"/>'
-           '<path d="M8.5 7.6a5 5 0 0 1 7 0M10.6 9.4a2 2 0 0 1 2.8 0"/><circle cx="8" cy="14.8" r=".9" fill="currentColor"/></svg>',
-    "hotspot": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
-               'stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="1.6" fill="currentColor"/>'
-               '<path d="M8.6 16.4a4.8 4.8 0 0 1 0-6.8M15.4 9.6a4.8 4.8 0 0 1 0 6.8M5.8 19.2a8.8 8.8 0 0 1 0-12.4'
-               'M18.2 6.8a8.8 8.8 0 0 1 0 12.4"/></svg>',
-    "phone": '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" '
-             'stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/>'
-             '<path d="M10.8 5.2h2.4"/></svg>',
+    "box": '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M5.6 11h12.8a2.2 2.2 0 0 1 2.2 2.2v4.6'
+           'a2.2 2.2 0 0 1-2.2 2.2H5.6a2.2 2.2 0 0 1-2.2-2.2v-4.6A2.2 2.2 0 0 1 5.6 11zM7.6 14.1a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 0 0 0-2.8z"/>'
+           '<path class="s" d="M8.3 7.4a5.2 5.2 0 0 1 7.4 0M10.4 9.3a2.2 2.2 0 0 1 3.2 0"/></svg>',
+    "hotspot": '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12.6" r="2.1"/><path class="s" d="M8.6 16a4.8 4.8 0 0 1 0-6.8'
+               'M15.4 9.2a4.8 4.8 0 0 1 0 6.8M5.8 18.8a8.8 8.8 0 0 1 0-12.4M18.2 6.4a8.8 8.8 0 0 1 0 12.4"/></svg>',
+    "phone": '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M9.3 2.5h5.4a2.8 2.8 0 0 1 2.8 2.8v13.4'
+             'a2.8 2.8 0 0 1-2.8 2.8H9.3a2.8 2.8 0 0 1-2.8-2.8V5.3a2.8 2.8 0 0 1 2.8-2.8zM10.6 4.6a.8.8 0 0 0 0 1.6h2.8a.8.8 0 0 0 0-1.6z"/></svg>',
 }
 
 # "Wi-Fi" broke at its hyphen ("Wi-" / "Fi") in narrow windows (1.4.1): in the page's text, never in attribute values
@@ -383,14 +410,22 @@ def flow(content):
 PANES = (("iphone", "iPhone"), ("net", "网络"), ("update", "更新"), ("more", "高级"))
 
 
-def layout(panes, marked=(), notices=""):
-    """panes: {id: html}; marked: the ids whose category carries a red dot (an update to install); notices: banners,
-    at the top of every category's page (2026-12-13: above the categories, across the width, they pushed them down)."""
+def layout(panes, counts=None, notices=None):
+    """panes: {id: html}; counts: {id: n}, the number on a category's corner (things to act on there: an update to
+    install, notices); notices: {id: html}, banners at the top of that category's page.
+
+    2026-12-13: each notice is on the page of what it is about (HIG Writing: an error as close to the problem as
+    possible), and its category carries the count, as an iOS app's icon does. Earlier the same day every notice was on
+    every page; until then they stood above the categories, across the width, and pushed them down."""
+    counts, notices = counts or {}, notices or {}
     first = PANES[0][0]
-    lead = alerts(notices)
-    pages = "".join(f'<section class="pane{" first" if key == first else ""}" id={key} aria-label="{label}">{lead}{panes.get(key, "")}</section>'
+    pages = "".join(f'<section class="pane{" first" if key == first else ""}" id={key} aria-label="{label}">'
+                    f'{alerts(notices.get(key, ""))}{panes.get(key, "")}</section>'
                     for key, label in PANES[1:] + PANES[:1])
-    links = "".join(f'<a href="#{key}"{" class=first" if key == first else ""}>{label}{"<i>1</i>" if key in marked else ""}</a>'
+    # The name and its count in one span: in the side list the span gives way (display:contents) and the count stands
+    # at the row's end; in the segmented control the count stands beside the name, outside the flow.
+    links = "".join(f'<a href="#{key}"{" class=first" if key == first else ""}><span>{label}'
+                    f'{f"<i>{counts[key]}</i>" if counts.get(key) else ""}</span></a>'
                     for key, label in PANES)
     return f'<div class=layout>{pages}<nav class=nav aria-label="分类">{links}</nav></div>'
 
@@ -408,29 +443,35 @@ def chain(hotspot, phone, box=("on", "盒子", "运行中")):
             f'<div class="link a {hotspot[0]}"></div><div class="link b {phone[0]}"></div></div>')
 
 
-# Row icons: white strokes on a coloured rounded tile, as the panel's rows.
+# Row icons (2026-12-13, 「图标格改用实心字形」): white filled glyphs on a coloured rounded tile, as iOS's Settings draws
+# them - outlines of thin lines until then. Lines are as wide as the text's strokes (class s, w wider). A line through a
+# shape (class cut) is drawn in the tile's own colour (--tile); a hole that stays a hole whatever is behind is an
+# even-odd subpath. The CarPlay page's tiles (receiver/web/index.html) are the same drawings.
 TILES = {
-    "screen": '<rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/>',
-    "wifi": '<path d="M2.8 9.2a13.5 13.5 0 0 1 18.4 0M5.8 12.4a9.2 9.2 0 0 1 12.4 0M8.8 15.6a4.8 4.8 0 0 1 6.4 0"/>'
-            '<circle cx="12" cy="18.8" r="1.1" fill="currentColor" stroke="none"/>',
-    "settings": '<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>',
-    "phone": '<rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.8 5.2h2.4"/>',
-    "globe": '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.9 5.2 3.9 8.5s-1.3 6.1-3.9 8.5'
-             'c-2.6-2.4-3.9-5.2-3.9-8.5S9.4 5.9 12 3.5z"/>',
-    "box": '<rect x="4" y="11" width="16" height="7.5" rx="2"/><path d="M8.5 7.6a5 5 0 0 1 7 0M10.6 9.4a2 2 0 0 1 2.8 0"/>',
-    "download": '<path d="M12 4v10.5M7.5 10 12 14.5 16.5 10M5 19.5h14"/>',
-    "check": '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
-    "alert": '<path d="M12 6.5v7M12 17.3v.2"/>',
-    "doc": '<path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4M9.5 12h6M9.5 15.5h6"/>',
-    "heat": '<path d="M10 5a2 2 0 0 1 4 0v8.4a4.2 4.2 0 1 1-4 0z"/><path d="M12 10v6"/>',
-    "lock": '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
-    "reset": '<path d="M5 12a7 7 0 1 0 2.2-5.1"/><path d="M4.5 4.5v4h4"/>',
+    "screen": '<rect x="2.5" y="4" width="19" height="12.6" rx="2.2"/><path class="s" d="M8.5 20.2h7M12 16.6v3.6"/>',
+    "wifi": '<path class="s w" d="M2.9 9.3a13.4 13.4 0 0 1 18.2 0M5.9 12.5a9.1 9.1 0 0 1 12.2 0M8.9 15.7a4.7 4.7 0 0 1 6.2 0"/>'
+            '<circle cx="12" cy="19" r="1.7"/>',
+    "settings": '<path class="s" d="M4 7h9.5M19.6 7h.4M4 17h2.4M12.5 17H20"/><circle cx="16.5" cy="7" r="2.9"/><circle cx="9.5" cy="17" r="2.9"/>',
+    "phone": '<path fill-rule="evenodd" d="M9.3 2.5h5.4a2.8 2.8 0 0 1 2.8 2.8v13.4a2.8 2.8 0 0 1-2.8 2.8H9.3a2.8 2.8 0 0 1-2.8-2.8V5.3'
+             'a2.8 2.8 0 0 1 2.8-2.8zM10.6 4.6a.8.8 0 0 0 0 1.6h2.8a.8.8 0 0 0 0-1.6z"/>',
+    "globe": '<circle cx="12" cy="12" r="9.2"/><path class="cut" d="M2.8 12h18.4M12 2.8c2.7 2.5 4.1 5.6 4.1 9.2s-1.4 6.7-4.1 9.2'
+             'c-2.7-2.5-4.1-5.6-4.1-9.2s1.4-6.7 4.1-9.2z"/>',
+    "box": '<path fill-rule="evenodd" d="M5.6 11h12.8a2.2 2.2 0 0 1 2.2 2.2v4.6a2.2 2.2 0 0 1-2.2 2.2H5.6a2.2 2.2 0 0 1-2.2-2.2v-4.6'
+           'A2.2 2.2 0 0 1 5.6 11zM7.6 14.1a1.4 1.4 0 1 0 0 2.8a1.4 1.4 0 0 0 0-2.8z"/><path class="s" d="M8.3 7.4a5.2 5.2 0 0 1 7.4 0'
+           'M10.4 9.3a2.2 2.2 0 0 1 3.2 0"/>',
+    "download": '<circle cx="12" cy="12" r="9.2"/><path class="cut w" d="M12 7v8.6M8.3 11.9l3.7 3.7 3.7-3.7"/>',
+    "check": '<path class="s w" d="M5.5 12.6l4.1 4.1 8.9-9.3"/>',
+    "alert": '<path class="s w" d="M12 6v7.4"/><circle cx="12" cy="17.6" r="1.6"/>',
+    "doc": '<path class="r" d="M6.6 2.8h7.2l4.6 4.6v13.8H6.6z"/><path class="cut" d="M13.8 2.8v4.6h4.6M9.3 12.4h6.2M9.3 16h6.2"/>',
+    "heat": '<path class="r" d="M9.8 5.2a2.2 2.2 0 0 1 4.4 0v8a4.6 4.6 0 1 1-4.4 0z"/><path class="cut" d="M12 8.6v7.6"/>',
+    "lock": '<path fill-rule="evenodd" d="M7.2 10.4h9.6a2.2 2.2 0 0 1 2.2 2.2v6.2a2.2 2.2 0 0 1-2.2 2.2H7.2A2.2 2.2 0 0 1 5 18.8v-6.2'
+            'a2.2 2.2 0 0 1 2.2-2.2zM12 14.1a1.5 1.5 0 1 0 0 3a1.5 1.5 0 0 0 0-3z"/><path class="s" d="M8.6 10.4V8a3.4 3.4 0 0 1 6.8 0v2.4"/>',
+    "reset": '<path class="s w" d="M5.2 12a6.8 6.8 0 1 0 2.1-4.9"/><path class="r" d="M3.8 3.9v5.4h5.4z"/>',
 }
 
 
 def tile(color, name):
-    return (f'<span class="tile {color}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" '
-            f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{TILES[name]}</svg></span>')
+    return f'<span class="tile {color}"><svg viewBox="0 0 24 24" aria-hidden="true">{TILES[name]}</svg></span>'
 
 
 def parts(text):

@@ -109,20 +109,32 @@ class PageBannerTests(unittest.TestCase):
                              identity=True, entries=["https://autoplay.lan:18443/"], name="autoplay.lan")
         self.page = SettingsPage(self.state, self.status.snapshot, lambda reason: None, lambda: [])
 
-    def test_the_notices_are_at_the_top_of_every_category_page(self):
+    def test_each_notice_is_on_the_page_of_what_it_is_about(self):
         """2026-12-13: across the whole width, above the categories, every notice pushed the categories down by its
-        height; with two, 「高级」 left the car's 773 x 601 window. Now they lead each category's page, in the
-        right-hand column, and the categories stay where they are."""
+        height; with two, 「高级」 left the car's 773 x 601 window. Now a notice leads the page of what it is about,
+        in the right-hand column, and its category carries the count (HIG Writing: an error as close to the problem
+        as possible); a one-task screen still shows them all."""
         import settings_ui as ui
         self.status.set("bluetooth", "failed", "controller-init-failed", retry_in=60)
+        self.status.set("certificate", "expiring_soon", None, not_after="2026-11-20")
         html = self.page.render("")
-        notice = '<p class="banner bad" role=status><span><b>蓝牙芯片初始化失败</b><span>请重启盒子。</span></span></p>'
-        self.assertEqual(html.count(notice), len(ui.PANES), "once on each category's page")
-        self.assertIn('<section class="pane first" id=iphone aria-label="iPhone"><div class=alerts>' + notice, html)
+        bluetooth = '<p class="banner bad" role=status><span><b>蓝牙芯片初始化失败</b><span>请重启盒子。</span></span></p>'
+        self.assertEqual(html.count(bluetooth), 1)
+        self.assertIn('<section class="pane first" id=iphone aria-label="iPhone"><div class=alerts>' + bluetooth, html)
+        self.assertIn('<section class="pane" id=net aria-label="网络"><div class=alerts><p class="banner wait" role=status><span><b>证书将于 2026-11-20 到期</b>', html)
+        self.assertIn('<a href="#iphone" class=first><span>iPhone<i>1</i></span></a><a href="#net"><span>网络<i>1</i></span></a><a href="#update"><span>更新</span></a><a href="#more"><span>高级</span></a>', html)
         self.assertLess(html.index("<div class=layout>"), html.index("<div class=alerts>"), "none above the categories")
         self.assertIn(".pane>.alerts{max-width:none;margin:.25rem 0 var(--s4);padding:0}", ui.CSS)
+        # a one-task screen (here the question before removing a phone) shows every notice above the task
+        self.page.pairing.devices = lambda: {"02:00:00:00:00:01": "iPhone"}
+        screen = self.page.render("ask=remove&phone=02%3A00%3A00%3A00%3A00%3A01")
+        self.assertIn(bluetooth, screen); self.assertIn("证书将于 2026-11-20 到期", screen)
+        # a result with no place of its own leads the first page and is not counted
+        self.status.set("bluetooth", "on", None); self.status.set("certificate", "ok", None, not_after="2027-01-28")
+        done = self.page.render("m=" + urllib.parse.quote("已恢复出厂设置：盒子正在重新启动，之后请重新添加 iPhone。"))
+        self.assertIn('id=iphone aria-label="iPhone"><div class=alerts><p class="banner ok" role=status><span><b>已恢复出厂设置</b>', done)
+        self.assertNotIn("<i>", done)
         # no notice, no empty block
-        self.status.set("bluetooth", "on", None)
         self.assertNotIn("class=alerts", self.page.render(""))
 
     def test_bluetooth_failure_is_a_red_bar_with_the_reason(self):
@@ -385,7 +397,7 @@ class PageLayoutTests(unittest.TestCase):
         html = self.page.render("")
         self.assertIn("<title>AutoPlay 设置</title>", html)
         self.assertIn("<h1>AutoPlay 设置</h1>", html)
-        self.assertEqual(re.findall(r'<a href="#(\w+)"[^>]*>([^<]+)', html.split("<nav", 1)[1]),
+        self.assertEqual(re.findall(r'<a href="#(\w+)"[^>]*><span>([^<]+)', html.split("<nav", 1)[1]),
                          [("iphone", "iPhone"), ("net", "网络"), ("update", "更新"), ("more", "高级")])
         shown = html.replace("\u2011", "-").replace("<wbr>", "")
         for key, texts in {"iphone": ('class=chain', "小王的 iPhone", "添加 iPhone"),
@@ -663,7 +675,7 @@ console.log(JSON.stringify({before, after: attrs['data-theme'], from: attrs['dat
         theirs = {"dark": values(css.split("{", 1)[1].split("}", 1)[0] + ";"),
                   "light": values(re.search(r":root\[data-theme=light\] dialog, :root\[data-theme=light\] #overlay \{([^}]*)\}", css).group(1) + ";")}
         shared = ("--bg", "--cell", "--press", "--sep", "--label", "--secondary", "--tint", "--green", "--green-text", "--red", "--orange",
-                  "--fill", "--chev")
+                  "--fill", "--chev", "--seg", "--tile-blue", "--tile-green", "--tile-orange", "--tile-red")
         for theme in ("dark", "light"):
             for name in shared:
                 self.assertEqual(mine[theme][name].replace(" ", ""), theirs[theme][name].replace(" ", ""), f"{name} by {theme}")

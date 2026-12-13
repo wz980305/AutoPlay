@@ -374,7 +374,7 @@ class SettingsPage:
             return (f'<div class=cell aria-busy=true><span class=spin></span><span class=main><b>正在升级</b>'
                     f'<span>{escape(progress.get("message", ""))}</span></span></div>', "")
         version = update.bundled_version(self.state.parent)
-        mine = (f'<div class=cell>{ui.tile("gray", "box")}<span class=main><b>本机程序</b></span>'
+        mine = (f'<div class=cell>{ui.tile("gray", "box")}<span class=main><b>当前版本</b></span>'
                 f'<span class=value>{escape(version)}</span></div>' if version else "")
         foot = escape(note)
         check = (f'<form method=post action=/update>{ui.hidden(nonce)}<button class="cell action" name=action '
@@ -406,7 +406,7 @@ class SettingsPage:
             more = f"https://github.com/{update.OWNER}/{update.REPO}/releases/tag/v{found['latest']}"
             # This box's version is the row above; of a page-long CHANGELOG section only the opening paragraph, four
             # lines at most, the rest a tap away (1.4.1).
-            current = mine or (f'<div class=cell>{ui.tile("gray", "box")}<span class=main><b>本机程序</b></span>'
+            current = mine or (f'<div class=cell>{ui.tile("gray", "box")}<span class=main><b>当前版本</b></span>'
                                f'<span class=value>{escape(found["current"])}</span></div>' if found.get("current") else "")
             # The new version's tile is blue (2026-12-13): red is this page's colour for what went wrong and for what
             # deletes; the category's red badge already says there is something new.
@@ -542,18 +542,22 @@ class SettingsPage:
                 '</span><span class=chev></span></a>')
 
     def notices(self):
+        """The states the owner can act on, as banners, by the category of what they are about (2026-12-13, HIG
+        Writing: an error as close to the problem as possible): {"iphone": html, "net": html, ...}. What stops CarPlay
+        (Bluetooth, the identity files, a phone that forgot the box, a box held back for heat) is on the first page;
+        the certificate and the network's warnings under 网络. A one-task screen shows them all."""
         status = self.status()
-        html = ""
+        found = {key: "" for key, _ in ui.PANES}
         bluetooth = status.get("bluetooth") or {}
         if bluetooth.get("state") in ("failed", "starting") and bluetooth.get("reason") not in (None, "helper-starting", "powering"):
             # S2: the real reason at the top of the chain, never a cable story. A code without words of its own is
             # in the diagnostics record, not here.
-            html += ui.banner(BLUETOOTH_TEXT.get(bluetooth["reason"], ("蓝牙未能启动", "请重启盒子。")), "bad")
+            found["iphone"] += ui.banner(BLUETOOTH_TEXT.get(bluetooth["reason"], ("蓝牙未能启动", "请重启盒子。")), "bad")
         elif bluetooth.get("state") == "failed":
-            html += ui.banner(("蓝牙未能启动", "正在重试，也可以重启盒子。"), "bad")
+            found["iphone"] += ui.banner(("蓝牙未能启动", "正在重试，也可以重启盒子。"), "bad")
         phone = status.get("phone") or {}
         if phone.get("state") == "pairing-lost":
-            html += ui.banner(("有一部 iPhone 已不再与此盒子配对", "请删除后重新添加。"), "bad")
+            found["iphone"] += ui.banner(("有一部 iPhone 已不再与此盒子配对", "请删除后重新添加。"), "bad")
         certificate = status.get("certificate") or {}
         if certificate.get("state") in ("expiring_soon", "expired", "failed"):
             until = certificate.get("not_after")
@@ -561,32 +565,32 @@ class SettingsPage:
                      "failed": "证书尚未申请成功"}[certificate["state"]]
             uplink = (status.get("uplink") or {}).get("state")
             advice = "盒子未联网，无法续签，请插入可上网的 SIM 卡。" if uplink == "offline" else "联网后会自动续签。"
-            html += ui.banner((title, ("车机会提示不安全。" if certificate["state"] == "expired" else "") + advice), "wait")
+            found["net"] += ui.banner((title, ("车机会提示不安全。" if certificate["state"] == "expired" else "") + advice), "wait")
         identity = status.get("identity")
         if identity is False or (isinstance(identity, dict) and identity.get("state") == "missing"):
             # No credentials here: the F50's root password is the installer's, never 1234 (S3). How to put the files in
             # place is the install guide's business (1.6.0: the banner retold it in three clauses).
-            html += ui.banner(("缺少 CarPlay 认证文件", "按「AI 安装说明」放置后将自动开始工作。"), "wait")
+            found["iphone"] += ui.banner(("缺少 CarPlay 认证文件", "按「AI 安装说明」放置后将自动开始工作。"), "wait")
         # The network's warnings, one notice each (they come joined by 「；」, as LuCI shows them on one line). Each is
         # written "what：what to do" (supervisor_openwrt); a notice about the hotspot leads to OpenWrt's Wi-Fi page
         # itself (1.6.0: it said where that page is). 2.4 GHz works, so it is not red.
         for warning in filter(None, (status.get("warning") or "").split("；")):
             link = ("在 OpenWrt 后台设置", self.admin_url()) if "AutoPlay 热点" in warning else None
-            html += ui.banner(warning, "wait" if "2.4 GHz" in warning else "bad", link)
+            found["net"] += ui.banner(warning, "wait" if "2.4 GHz" in warning else "bad", link)
         # Only an upstream that is down is news (1.3.0): "online" said nothing a driver could act on, and the
         # first seconds of probing are no problem either.
         # The page's own words since 1.4.1 ("上游" was ours, not the owner's); tesla_internet stays in the diagnostics.
         if status.get("tesla_upstream") == "offline":
-            html += ui.banner(("盒子无 4G 网络", "CarPlay 不受影响，车机自带的音乐、地图无法联网。"), "wait")
+            found["net"] += ui.banner(("盒子无 4G 网络", "CarPlay 不受影响，车机自带的音乐、地图无法联网。"), "wait")
         error = status.get("tesla_error", "")
         if error:
-            html += ui.banner(("车机网络设置失败", error.rstrip("。") + "。CarPlay 不受影响。"), "bad")
+            found["net"] += ui.banner(("车机网络设置失败", error.rstrip("。") + "。CarPlay 不受影响。"), "bad")
         hottest, slowed = self.heat()
         if slowed:
             # 1.5.0: said only while the system is really holding the processor back for heat, which the owner can
             # do something about. The drive of 2026-11-10 reached 72 C parked in the sun with nobody told.
-            html += ui.banner((f"盒子温度已达 {hottest} °C", "正在降速，CarPlay 可能卡顿，请移至阴凉处。"), "wait")
-        return html
+            found["iphone"] += ui.banner((f"盒子温度已达 {hottest} °C", "正在降速，CarPlay 可能卡顿，请移至阴凉处。"), "wait")
+        return found
 
     def heat(self):
         """(the hottest zone in whole degrees or None, whether the kernel holds the processor back for heat): only
@@ -631,7 +635,9 @@ class SettingsPage:
         # alert in 1.6.0-1.6.1, before that a red notice
         # at the top, whose 「蓝牙未启动：」-style prefix said again what the line said).
         placed = at in ("phones", "update") and not message.startswith("错误：")
-        notice = ("" if placed else ui.flash(message)) + self.notices()
+        flash = "" if placed else ui.flash(message)
+        by_pane = self.notices()
+        notice = flash + "".join(by_pane.values())   # a one-task screen: every notice, above the task
         capsule = ui.capsule(message)
         nonce = self.pairing.nonce
         ask = params.get("ask", [""])[0]
@@ -655,8 +661,9 @@ class SettingsPage:
         heat = "" if hottest is None else (
             f'<div class=cell>{ui.tile("orange" if slowed else "gray", "heat")}<span class=main><b>盒子温度</b>'
             + ("<span>过热，正在降速</span>" if slowed else "") + f'</span><span class=value>{hottest} °C</span></div>')
-        advanced = (heat + f'<a class=cell href="/diag.txt">{ui.tile("gray", "doc")}<span class=main><b>下载诊断记录</b></span>'
-                    f'<span class=chev></span></a><a class=cell href="/reset">{ui.tile("red", "reset")}<span class=main>'
+        # 下载诊断记录 does something, it opens no page: its name in the tint, no chevron (2026-12-13).
+        advanced = (heat + f'<a class="cell act" href="/diag.txt">{ui.tile("gray", "doc")}<span class=main><b>下载诊断记录</b></span>'
+                    f'</a><a class=cell href="/reset">{ui.tile("red", "reset")}<span class=main>'
                     '<b>恢复出厂设置</b></span><span class=chev></span></a>')
         updates, update_foot = self.update_block(nonce, message if placed and at == "update" else "")
         # The categories of the CarPlay page's panel, for the box (1.5.0): what is used every day first (the chain and
@@ -670,13 +677,18 @@ class SettingsPage:
             "more": ui.group("", advanced),   # no title: the category is 「高级」 already (1.6.0)
         }
         found = update.read(self.state / "update-check.json")
-        marked = ("update",) if found.get("available") and not found.get("error") else ()
+        # The number by a category's name: its notices, and on 更新 the version there is to install (1.6.0).
+        counts = {key: html.count('<p class="banner') for key, html in by_pane.items()}
+        if found.get("available") and not found.get("error"):
+            counts["update"] += 1
+        # A result with no place of its own (the factory reset) leads the first page; it is not a thing to act on.
+        by_pane["iphone"] = flash + by_pane["iphone"]
         # An upgrade reloads every 3 s; a check from the button every 2 s until its result is in; a new iPhone's
         # connecting every 3 s until it is there (while its invitation holds, 90 s).
         refresh = True if update.running(self.state.parent) else 2 if self.check_running() else connecting
         # The bar's button is this page's way out, as 完成 is the panel's: back to where the visit began on the
         # CarPlay page (settings_ui.page), at the address this browser knows it by.
-        return ui.page(TITLE, ui.layout(panes, marked, notice), refresh, out=entries[0] if entries else None,
+        return ui.page(TITLE, ui.layout(panes, counts, by_pane), refresh, out=entries[0] if entries else None,
                        capsule=capsule)
 
     def render_reset(self, query=""):
@@ -688,8 +700,10 @@ class SettingsPage:
                            f'<div class=cell>{ui.tile("orange", "lock")}<span class=main><b>证书与密钥</b></span></div>'
                            f'<div class=cell>{ui.tile("gray", "doc")}<span class=main><b>设置与记录</b></span></div>')
                 + f'<form method=post action=/reset>{ui.hidden(nonce)}'
-                + ui.group("", f'<label class=cell><span class=main><b>输入「{factory_reset.RESET_CONFIRMATION}」</b></span>'
-                           '<input type=text name=confirm autocomplete=off autocapitalize=off placeholder="在此输入" required></label>'
+                # The row names the step and the field holds the word to type (2026-12-13, HIG Writing: hints in text
+                # fields), as the identity row below already did; it was 「输入「重置」」 and 「在此输入」.
+                + ui.group("", '<label class=cell><span class=main><b>确认</b></span>'
+                           f'<input type=text name=confirm autocomplete=off autocapitalize=off placeholder="输入「{factory_reset.RESET_CONFIRMATION}」" required></label>'
                            '<label class=cell><span class=main><b>同时删除认证文件</b></span>'
                            f'<input type=text name=identity autocomplete=off autocapitalize=off placeholder="输入「{factory_reset.IDENTITY_CONFIRMATION}」"></label>')
                 + ui.group("", '<button class="cell destructive">恢复出厂设置</button>')

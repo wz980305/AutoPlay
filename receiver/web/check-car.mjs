@@ -410,7 +410,7 @@ console.log('View areas: shapes learned once, switched without reconnecting.');
 
 { // The hint follows the state (viewer audit V3): the box is the question while the link is down, the iPhone only
   // while the box answers; the box's own page link hides while the box is unreachable.
-  const {statusHint,SLOW_LINK_S}=await load('status');
+  const {statusHint,SLOW_LINK_S,waitShown}=await load('status');
   // 1.6.0: no line under the title while things go as they should (waiting, starting, a display change): the
   // owner's rule, no explanation and no time estimate; the lines are for a box that does not answer.
   assert.deepEqual(statusHint('waiting',0),{key:null,seconds:null,boxLink:true},'the one good state: the title says it');
@@ -423,9 +423,15 @@ console.log('View areas: shapes learned once, switched without reconnecting.');
     assert.doesNotMatch(main,/ · \$\{t\('waited'\)\}/);
     assert.match(i18n,/waited: \['已等待 ', 'Waited '\]/); }
   assert.deepEqual(statusHint('connecting',1),{key:null,seconds:null,boxLink:false},'the first seconds of a connect say nothing');
-  assert.deepEqual(statusHint('connecting',SLOW_LINK_S+4.7),{key:'reconnectingHint',seconds:7,boxLink:false},'then the box is not answering, with the time');
-  assert.deepEqual(statusHint('reconnecting',0.5),{key:'reconnectingHint',seconds:null,boxLink:false},'a dropped link names the box at once, the time after 3 s');
-  assert.equal(statusHint('reconnecting',12.2).seconds,12);
+  // 2026-12-13: the time waited shows from 10 s, in steps of 5 s, then in whole minutes (it went up every second)
+  assert.deepEqual(statusHint('connecting',SLOW_LINK_S+4.7),{key:'reconnectingHint',seconds:null,boxLink:false},'then the box is not answering, no time yet');
+  assert.deepEqual(statusHint('connecting',14.2),{key:'reconnectingHint',seconds:10,boxLink:false},'from 10 s, the time');
+  assert.deepEqual(statusHint('reconnecting',0.5),{key:'reconnectingHint',seconds:null,boxLink:false},'a dropped link names the box at once');
+  assert.equal(statusHint('reconnecting',12.2).seconds,10);assert.equal(statusHint('reconnecting',59.9).seconds,55);
+  assert.deepEqual([9.9,10,24.9,25,60,119,125].map(waitShown),[null,10,20,25,60,60,120],'steps of 5 s, then minutes');
+  { const main=readFileSync(new URL('./src/main.ts',import.meta.url),'utf8'),i18n=readFileSync(new URL('./src/i18n.ts',import.meta.url),'utf8');
+    assert.match(main,/hint\.seconds >= 60 \? `\$\{hint\.seconds \/ 60\}\$\{t\('minutesUnit'\)\}`/);
+    assert.match(i18n,/minutesUnit: \[' 分钟', ' min'\]/); }
   assert.equal(statusHint('access',0).key,'accessHint');
   { // 1.5.0: the text for "no token" names what helps (power, hotspot, reload), not a button the box page no longer has.
     const i18n=readFileSync(new URL('./src/i18n.ts',import.meta.url),'utf8');

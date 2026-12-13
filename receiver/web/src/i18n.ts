@@ -1,7 +1,6 @@
 // English (2026-12-13): no semicolons; a sentence and what follows from it are joined by a comma, a fix starts a second
 // sentence (Apple's own one-line messages read that way; the owner's rule for English copy).
 const messages = {
-  brand: ['AutoPlay', 'AutoPlay'],
   settings: ['AutoPlay', 'AutoPlay'], close: ['关闭', 'Close'], done: ['完成', 'Done'],
   commonTab: ['常用', 'General'], displayTab: ['显示', 'Display'], supportTab: ['连接', 'Connection'], settingsNav: ['设置分类', 'Settings categories'],
   appearance: ['外观', 'Appearance'], frameSettings: ['画质', 'Picture'],
@@ -15,12 +14,13 @@ const messages = {
   waiting: ['等待 iPhone', 'Waiting for iPhone'],
   connecting: ['正在连接盒子', 'Connecting to box'], reconnecting: ['正在重新连接', 'Reconnecting'],
   reconnectingHint: ['无法连接盒子，请检查盒子电源和 AutoPlay 热点。', 'Can’t reach the box. Check its power and the AutoPlay hotspot.'],
-  waited: ['已等待 ', 'Waited '], secondsUnit: [' 秒', ' s'],
+  waited: ['已等待 ', 'Waited '], secondsUnit: [' 秒', ' s'], minutesUnit: [' 分钟', ' min'],
   starting: ['正在准备画面', 'Preparing picture'],
   renegotiating: ['正在调整画面', 'Adjusting picture'],
   // No token: the page asks the box for it when it opens (boot.ts, receiver-access.json) and did not get it. Until
   // 1.4.3 this told the driver to tap a button the box page does not have (1.5.0).
-  access: ['未取得盒子的访问许可', 'No access to the box'], accessHint: ['请检查盒子电源和 AutoPlay 热点，然后重新载入。', 'Check the box’s power and the AutoPlay hotspot, then reload.'],
+  // 2026-12-13: the title says what the owner can understand (it was 「未取得盒子的访问许可」, the page's own term)
+  access: ['无法连接盒子', 'Can’t reach the box'], accessHint: ['请检查盒子电源和 AutoPlay 热点，然后重新载入。', 'Check the box’s power and the AutoPlay hotspot, then reload.'],
   // 2026-12-13: the hint said to reload the page and gave no way to (HIG Writing: give a button, not a description).
   reload: ['重新载入', 'Reload'],
   apply: ['应用并重连', 'Apply and reconnect'], applyNow: ['应用', 'Apply'],
@@ -44,7 +44,8 @@ const messages = {
   decoding: ['解码能力', 'Decoding'], decodingOk: ['可用', 'Available'], decodingInsecure: ['需要 HTTPS', 'Needs HTTPS'],
   decodingMissing: ['不支持', 'Not supported'], picture: ['当前画面', 'Picture'], unsupported: ['此浏览器不支持视频解码，请更新车辆软件', 'This browser can’t decode video. Update the car software'],
   insecure: ['不是安全连接，请用盒子的 https:// 地址打开本页', 'Not a secure connection. Open this page at the box’s https:// address'],
-  noStream: ['尚无画面', 'No picture yet'],
+  // A value that is not there yet (2026-12-13): one word for every row; 「当前画面」 said 「尚无画面」, 「解码延迟」 a dash.
+  none: ['无', 'None'],
   hevcAuto: ['此车机不支持 H.265 解码，已改用 H.264', 'This car doesn’t support H.265 decoding, switched to H.264'],
   hevcManual: ['此车机不支持 H.265 解码，请将视频编码改为「自动」', 'This car can’t decode H.265. Set the video codec to Automatic'],
   decodeFail: ['画面解码出错，正在重新获取', 'Decoding failed, asking for a new picture'],

@@ -486,18 +486,21 @@ class ManagedPageTests(unittest.TestCase):
                      # the notes a tap away, as a row of their own (1.6.0: a small link)
                      '<a class=cell href="https://github.com/wz980305/AutoPlay/releases/tag/v2026.10.20"><span class="tile gray">',
                      '<b>完整更新说明</b></span><span class=chev></span></a>',
-                     # this box's version is the row above the new one (1.5.0; a line "当前 …" inside it before)
-                     "<b>本机程序</b></span><span class=value>2026.10.19.1</span>",
+                     # this box's version is the row above the new one (1.5.0; a line "当前 …" inside it before;
+                     # called 本机程序 until 2026-12-13, 当前版本 as iOS says it)
+                     "<b>当前版本</b></span><span class=value>2026.10.19.1</span>",
                      # and the category carries a numbered badge while there is something to install (1.6.0: a red
                      # dot, colour alone)
-                     '<a href="#update">更新<i>1</i></a>'):
+                     '<a href="#update"><span>更新<i>1</i></span></a>'):
             self.assertIn(text, html)
-        # On a phone the categories share a row and the badge sits on the corner: beside the name it left no room for
-        # 「更新」 on one line (review 2026-11-29).
+        # On a phone the categories share a row and the badge stands beside the name outside the flow: in the flow it
+        # left no room for 「更新」 on one line (review 2026-11-29); on the segment's corner it stood on the control's
+        # edge (2026-12-13).
         import settings_ui as ui
         narrow = ui.CSS[ui.CSS.index("@media (max-width:760px)"):]
-        self.assertIn(".nav a{position:relative;", narrow)
-        self.assertIn(".nav i{position:absolute;top:-.35rem;right:-.35rem;", narrow)
+        self.assertIn(".nav a>span{display:block;position:relative}", narrow)
+        self.assertIn(".nav i{position:absolute;top:50%;left:100%;margin-left:.3rem;transform:translateY(-50%);", narrow)
+        self.assertIn(".nav a>span{display:contents}", ui.CSS[:ui.CSS.index("@media (max-width:760px)")])
         # 1.5.0: no standing line under the group; a footer speaks only while something is happening
         self.assertNotIn("每天自动检查", html)
         self.assertNotIn("<p class=foot>", html)
@@ -517,13 +520,13 @@ class ManagedPageTests(unittest.TestCase):
                                                        "available": False, "online": True})
         html = self.page.render("")
         self.assertIn("<b>已是最新</b></span><span class=value>2026.10.20</span>", html)
-        self.assertNotIn("本机程序", html, "one row says both: the version and that none is newer")
+        self.assertNotIn("当前版本", html, "one row says both: the version and that none is newer")
         self.assertNotIn("<i></i>", html, "nothing to install, no dot")
         (self.state.parent / "version.txt").write_text("2026.10.21\n")
         self.assertIn("<b>已是最新</b></span><span class=value>2026.10.21</span>", self.page.render(""),
                       "the version is what this box runs")
         (self.state / "update-check.json").unlink()
-        self.assertIn("<b>本机程序</b></span><span class=value>2026.10.21", self.page.render(""), "never checked")
+        self.assertIn("<b>当前版本</b></span><span class=value>2026.10.21", self.page.render(""), "never checked")
 
     def test_the_last_upgrade_is_shown_only_for_the_version_this_box_runs(self):
         # Owner, 2026-11-14: 「上次升级 已升级到 1.6.3」 above 「已是最新 1.6.4」, the box having moved on since.
