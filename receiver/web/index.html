@@ -5,8 +5,10 @@
    /* The browser check (1.6.0): drawn before the player bundle, so it carries its own few rules, the settings panel's
       look and its day and night (the <head> script has set data-theme). It shows when this browser cannot run the
       player, or from Settings > Connection > Compatibility check. */
-   .bc{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99999;overflow:auto;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;font-size:20px;font-size:clamp(20px,2.78vmin,24px);line-height:1.45;--cell:#1C1C1E;--sep:rgba(84,84,88,.65);--sub:rgba(235,235,245,.6);--ok:#30D158;--bad:#FF4245;--warn:#FF9230}
-   :root[data-theme=light] .bc{background:#F2F2F7;color:#000;--cell:#FFF;--sep:rgba(60,60,67,.29);--sub:rgba(60,60,67,.6);--ok:#34C759;--bad:#FF383C;--warn:#FF8D28}
+   .bc{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99999;overflow:auto;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;font-size:20px;font-size:clamp(20px,2.78vmin,24px);line-height:1.45;--cell:#1C1C1E;--sep:rgba(84,84,88,.65);--sub:rgba(235,235,245,.72);--ok:#30D158;--bad:#FF4245;--warn:#FF9230}
+   /* 2026-12-13: the panel's grey (it was Apple's .6, 3.9:1 by day) and, by day, Apple's increased-contrast green for
+      「通过」 (systemGreen on white is 2.2:1). */
+   :root[data-theme=light] .bc{background:#F2F2F7;color:#000;--cell:#FFF;--sep:rgba(60,60,67,.29);--sub:rgba(60,60,67,.74);--ok:#008932;--bad:#FF383C;--warn:#FF8D28}
    /* In em of the panel's root size (the bundle's style sheet may be what failed): the bar, the title, a row and its
       grey line measure what the settings panel's do. */
    .bc header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:1em;min-height:calc(4.75em + 1px);padding:.75em max(1.5em,calc(50% - 720px + 1.5em));border-bottom:1px solid var(--sep);background:inherit;position:sticky;top:0}
@@ -14,10 +16,18 @@
    .bc header button{grid-column:1;grid-row:1;justify-self:start;display:inline-flex;align-items:center;justify-content:center;width:3.2em;height:3.2em;
     padding:0;border:0;border-radius:50%;background:var(--cell);color:inherit}
    .bc header button svg{width:1.45em;height:1.45em}
-   .bc .bc-status{margin:.25em 0 0;color:inherit;font-size:1.2em;font-weight:600}
+   /* 2026-12-13: the back button had no press state; the bar's line shows once the list scrolls under it, as the
+      panel's (browser-check.js sets .at-top); opened from the panel, the page slides in as a pushed page does. */
+   .bc header button:active{opacity:.5}
+   .bc header{transition:border-color .2s ease-out}.bc.at-top header{border-bottom-color:transparent}
+   .bc.push{animation:bc-push .25s cubic-bezier(.2,.8,.2,1)}@keyframes bc-push{from{opacity:0;transform:translateX(2rem)}}
+   @media (prefers-reduced-motion:reduce){.bc.push{animation:none}.bc header{transition:none}}
+   /* The result line starts where the rows' words do, as a group's heading does in the panel (it sat at the card's edge,
+      the line under it one step in). */
+   .bc .bc-status{margin:.25em .8333em 0;color:inherit;font-size:1.2em;font-weight:600}
    .bc header button[hidden]{display:none}
    .bc .bc-body{max-width:44em;margin:0 auto;padding:1em 1.5em 1.5em}
-   .bc p{margin:.5em 1em 0;color:var(--sub);overflow-wrap:anywhere}
+   .bc p{margin:.5em 1em 0;color:var(--sub);overflow-wrap:anywhere;text-wrap:pretty}
    .bc p:empty{display:none}
    .bc ul{list-style:none;margin:1em 0 0;padding:0;border-radius:.75em;background:var(--cell);overflow:hidden}
    .bc ul:empty{display:none}
@@ -44,6 +54,7 @@
     <p class="status"><span class="spinner" aria-hidden="true"></span><span id="connection-text"></span></p>
     <p id="connection-hint"></p>
     <div class="group actions">
+      <button id="btn-reload" class="cell action" type="button" hidden><span data-i18n="reload"></span></button>
       <a id="box-link" class="cell" href="/" hidden><span class="tile green"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.8 5.2h2.4"/></svg></span><span class="main"><b data-i18n="boxLink"></b></span><span class="chev"></span></a>
       <button id="btn-settings" class="cell" type="button" aria-haspopup="dialog" aria-controls="settings"><span class="tile app"><svg aria-hidden="true" viewBox="0 0 1024 1024"><defs><linearGradient id="app-bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFF"/><stop offset="1" stop-color="#DCE5EE"/></linearGradient><linearGradient id="app-p" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3FE0D2"/><stop offset="1" stop-color="#0A88B0"/></linearGradient><linearGradient id="app-c" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7B93FF"/><stop offset="1" stop-color="#3A35D0"/></linearGradient></defs><rect width="1024" height="1024" fill="url(#app-bg)"/><rect x="190" y="206" width="336" height="596" rx="90" fill="url(#app-p)"/><rect x="338" y="440" width="496" height="340" rx="74" fill="url(#app-c)" opacity=".86"/></svg></span><span class="main"><b data-i18n="playerSettings"></b></span><span class="chev"></span></button>
     </div>
@@ -75,7 +86,7 @@
             <button class="cell select-row" type="button" data-picker="ui-scale" aria-haspopup="dialog"><span class="tile blue"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18l4.2-11h1.6L13 18M5 14h5.6M13.5 18l3.1-8h1.2l3.2 8M15 15.3h4.3"/></svg></span><span class="main"><b data-i18n="ui"></b></span><span class="value"></span><span class="chev"></span></button><select id="ui-scale" hidden tabindex="-1"><option value="75" data-i18n="smaller"></option><option value="85" data-i18n="small"></option><option value="100" data-i18n="standard"></option><option value="115" data-i18n="large"></option></select>
             <button class="cell select-row" type="button" data-picker="fps" aria-haspopup="dialog"><span class="tile orange"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15.5a8 8 0 0 1 16 0"/><path d="M12 15.5l4.2-5.2"/><circle cx="12" cy="15.5" r="1.3" fill="currentColor" stroke="none"/></svg></span><span class="main"><b data-i18n="fps"></b></span><span class="value"></span><span class="chev"></span></button><select id="fps" hidden tabindex="-1"><option value="30">30 fps</option><option value="60">60 fps</option></select>
           </fieldset>
-          <button id="apply" class="cell action" type="submit" hidden><span id="apply-text" data-i18n="apply"></span></button>
+          <button id="apply" class="cell action" type="submit" hidden><span class="spinner" aria-hidden="true"></span><span id="apply-text" data-i18n="apply"></span></button>
         </form>
         <p id="display-status" class="foot" role="status" aria-live="polite"></p>
         <div class="group spaced"><details><summary class="cell"><span class="tile gray"><svg class="ico" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.6 6.2a4.2 4.2 0 0 0-5.3 5.3L4 16.8V20h3.2l5.3-5.3a4.2 4.2 0 0 0 5.3-5.3l-2.6 2.6-2.2-2.2z"/></svg></span><span class="main"><b data-i18n="advanced"></b></span><span class="chev"></span></summary><div class="inner advanced">

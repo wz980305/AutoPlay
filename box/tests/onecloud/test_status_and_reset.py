@@ -109,6 +109,22 @@ class PageBannerTests(unittest.TestCase):
                              identity=True, entries=["https://autoplay.lan:18443/"], name="autoplay.lan")
         self.page = SettingsPage(self.state, self.status.snapshot, lambda reason: None, lambda: [])
 
+    def test_the_notices_are_at_the_top_of_every_category_page(self):
+        """2026-12-13: across the whole width, above the categories, every notice pushed the categories down by its
+        height; with two, 「高级」 left the car's 773 x 601 window. Now they lead each category's page, in the
+        right-hand column, and the categories stay where they are."""
+        import settings_ui as ui
+        self.status.set("bluetooth", "failed", "controller-init-failed", retry_in=60)
+        html = self.page.render("")
+        notice = '<p class="banner bad" role=status><span><b>蓝牙芯片初始化失败</b><span>请重启盒子。</span></span></p>'
+        self.assertEqual(html.count(notice), len(ui.PANES), "once on each category's page")
+        self.assertIn('<section class="pane first" id=iphone aria-label="iPhone"><div class=alerts>' + notice, html)
+        self.assertLess(html.index("<div class=layout>"), html.index("<div class=alerts>"), "none above the categories")
+        self.assertIn(".pane>.alerts{max-width:none;margin:.25rem 0 var(--s4);padding:0}", ui.CSS)
+        # no notice, no empty block
+        self.status.set("bluetooth", "on", None)
+        self.assertNotIn("class=alerts", self.page.render(""))
+
     def test_bluetooth_failure_is_a_red_bar_with_the_reason(self):
         self.status.set("bluetooth", "failed", "controller-init-failed", retry_in=60)
         html = self.page.render("")
@@ -310,8 +326,11 @@ class PageBannerTests(unittest.TestCase):
         self.assertIn('if(location.hash&&(!n||n.type==="navigate"))setTimeout(function(){scrollTo(0,0)},0)', ui.SCRIPT)
         for rule in (".capsule{position:fixed;left:50%;bottom:", "animation:rise .3s cubic-bezier(.2,.8,.2,1),fade .3s 6s forwards}",
                      "@keyframes fade{to{opacity:0;visibility:hidden}}", ".capsule{animation:fade 0s 6s forwards}",
-                     "background:rgba(20,20,22,.88);border:1px solid rgba(255,255,255,.28);"):
+                     "background:var(--cap);border:1px solid var(--cap-edge);color:var(--cap-fg);"):
             self.assertIn(rule, ui.CSS)
+        # 2026-12-13: the capsule takes the page's colours, the night's dark pill only by night
+        self.assertIn("--cap:rgba(20,20,22,.88);--cap-fg:#fff;--cap-edge:rgba(255,255,255,.28)", ui.DARK)
+        self.assertIn("--cap:rgba(255,255,255,.94);--cap-fg:#000;--cap-edge:rgba(0,0,0,.08)", ui.LIGHT)
         for gone in (".scrim", ".alert{", ".alert ", "--raised", "alert-title"):
             self.assertNotIn(gone, ui.CSS + ui.SCRIPT)
 
@@ -407,6 +426,10 @@ class PageLayoutTests(unittest.TestCase):
         # no line that tells how to do the task)
         self.assertIn("正在寻找附近的 iPhone…", html)
         self.assertNotIn("<p class=foot>", html)
+        self.assertNotIn("<p class=group-title>附近的 iPhone<span class=spin", html, "the row says it while the list is empty")
+        # 2026-12-13: once phones are listed the search goes on, and the indicator stays beside the group's title
+        self.page.pairing.status = lambda: {"phase": "waiting", "found": [{"address": "02:00:00:00:00:03", "name": "iPhone"}]}
+        self.assertIn("<p class=group-title>附近的 iPhone<span class=spin aria-hidden=true></span></p>", self.page.render(""))
         self.assertNotIn("怎么做", html)
         self.assertNotIn("<ol", html)
         self.assertNotIn("车机或另一台设备", html)
@@ -639,7 +662,8 @@ console.log(JSON.stringify({before, after: attrs['data-theme'], from: attrs['dat
         mine = {"dark": values(ui.DARK + ";"), "light": values(ui.LIGHT + ";")}
         theirs = {"dark": values(css.split("{", 1)[1].split("}", 1)[0] + ";"),
                   "light": values(re.search(r":root\[data-theme=light\] dialog, :root\[data-theme=light\] #overlay \{([^}]*)\}", css).group(1) + ";")}
-        shared = ("--bg", "--cell", "--press", "--sep", "--label", "--secondary", "--tint", "--green", "--red", "--orange", "--fill", "--chev")
+        shared = ("--bg", "--cell", "--press", "--sep", "--label", "--secondary", "--tint", "--green", "--green-text", "--red", "--orange",
+                  "--fill", "--chev")
         for theme in ("dark", "light"):
             for name in shared:
                 self.assertEqual(mine[theme][name].replace(" ", ""), theirs[theme][name].replace(" ", ""), f"{name} by {theme}")

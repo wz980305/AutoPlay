@@ -408,8 +408,10 @@ class SettingsPage:
             # lines at most, the rest a tap away (1.4.1).
             current = mine or (f'<div class=cell>{ui.tile("gray", "box")}<span class=main><b>本机程序</b></span>'
                                f'<span class=value>{escape(found["current"])}</span></div>' if found.get("current") else "")
+            # The new version's tile is blue (2026-12-13): red is this page's colour for what went wrong and for what
+            # deletes; the category's red badge already says there is something new.
             cells = current + cells + (
-                f'<div class="cell tall">{ui.tile("red", "download")}<span class=main><b>有新版本 {escape(found["latest"])}</b>'
+                f'<div class="cell tall">{ui.tile("blue", "download")}<span class=main><b>有新版本 {escape(found["latest"])}</b>'
                 f'{f"<span class=clamp>{notes}</span>" if notes else ""}</span></div>'
                 # A row of its own (1.6.0: a small link, 31-37 px high, under Apple's 44 pt)
                 f'<a class=cell href="{escape(more)}">{ui.tile("gray", "doc")}<span class=main><b>完整更新说明</b></span>'
@@ -674,7 +676,7 @@ class SettingsPage:
         refresh = True if update.running(self.state.parent) else 2 if self.check_running() else connecting
         # The bar's button is this page's way out, as 完成 is the panel's: back to where the visit began on the
         # CarPlay page (settings_ui.page), at the address this browser knows it by.
-        return ui.page(TITLE, ui.alerts(notice) + ui.layout(panes, marked), refresh, out=entries[0] if entries else None,
+        return ui.page(TITLE, ui.layout(panes, marked, notice), refresh, out=entries[0] if entries else None,
                        capsule=capsule)
 
     def render_reset(self, query=""):

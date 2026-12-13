@@ -155,6 +155,7 @@ function render() {
     const off = !statusHint(state, 0).boxLink, row = el('box-link');
     if (off) { row.setAttribute('aria-disabled', 'true'); row.tabIndex = -1; } else { row.removeAttribute('aria-disabled'); row.removeAttribute('tabindex'); }
   }
+  el('btn-reload').hidden = state !== 'access';
   el('overlay').hidden = painted || holding;
   el('app').dataset.live = String(painted || holding);
   el('capabilities').textContent = !isSecureContext ? t('decodingInsecure') : typeof VideoDecoder === 'undefined' ? t('decodingMissing') : t('decodingOk');
@@ -360,8 +361,14 @@ function openPanel() {
     panel.classList.remove('closing'); panel.showModal();
   }
   void loadDisplay(false);
+  scrollEdge();
 }
-/** Leave along the path it came in (to the right), unless motion is reduced. */
+/** The title bar's line only while the page is scrolled under it (2026-12-13, style.css dialog.at-top). */
+const settingsBody = panel.querySelector<HTMLElement>('.settings-body')!;
+function scrollEdge() { panel.classList.toggle('at-top', settingsBody.scrollTop <= 0); }
+settingsBody.addEventListener('scroll', scrollEdge, { passive: true });
+/** Leave along the path it came in (downwards since 2026-12-13, a modal view; to the right before), unless motion is
+ *  reduced. */
 function closePanel() {
   if (!panel.open || panel.classList.contains('closing')) return;
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { panel.close(); return; }
@@ -376,9 +383,11 @@ panel.querySelectorAll<HTMLButtonElement>('[data-settings-page]').forEach(button
     panel.querySelectorAll<HTMLButtonElement>('[data-settings-page]').forEach(item => {
       item.setAttribute('aria-current', item === button ? 'page' : 'false');
     });
-    panel.querySelector<HTMLElement>('.settings-body')!.scrollTop = 0;
+    settingsBody.scrollTop = 0; scrollEdge();
   };
 });
+// No access to the box (no token): the hint asks for a reload, and the row under it does it (2026-12-13).
+el('btn-reload').onclick = () => location.reload();
 el('btn-settings').onclick = openPanel;
 el('btn-close').onclick = closePanel;
 // Native modal dialogs are in the top layer: keep notices with the controls that triggered them.
@@ -435,9 +444,12 @@ function syncApply() {
   const changed = display !== null && (Number(el<HTMLSelectElement>('fps').value) !== display.fps
     || Number(el<HTMLSelectElement>('ui-scale').value) !== display.uiScale);
   row.hidden = !changed;   // while a save is out the row stays, disabled (saveDisplay), until the box answers
-  const key: Key = active ? 'apply' : 'applyNow';
+  const key: Key = row.classList.contains('busy') ? 'applying' : active ? 'apply' : 'applyNow';
   text.dataset.i18n = key; text.textContent = t(key);
 }
+/** A change applied from the row says so in the row, with the activity indicator (2026-12-13, HIG Buttons: "Checkout"
+ *  becomes "Checking out…" beside the indicator); 「正在应用…」 was a line under the group, which moved the rows below. */
+function applyBusy(on: boolean) { el('apply').classList.toggle('busy', on); syncApply(); }
 for (const id of ['fps', 'ui-scale']) el<HTMLSelectElement>(id).addEventListener('change', syncApply);
 function endExpectRestart() { expectRestart = false; window.clearTimeout(expectTimer); }
 /** defer: a sharper picture or another codec for shapes the phone already has; the box keeps it for the next session. */
@@ -445,7 +457,7 @@ async function saveDisplay(target: Display, how: { defer?: boolean; reason: stri
   if (displayBusy || !token) return false;
   displayBusy = true; el<HTMLButtonElement>('apply').disabled = true; el<HTMLFieldSetElement>('display-fields').disabled = true;
   for (const id of ['codec', 'performance-mode']) el<HTMLInputElement | HTMLSelectElement>(id).disabled = true;
-  setDisplayStatus('applying');
+  if (how.reason === 'manual') applyBusy(true); else setDisplayStatus('applying');   // the page's own changes keep the footer
   // A renegotiation is coming: hold the layout from now, the session's end may arrive before this answer.
   const restart = active && !how.defer && (!display || !sameStream(display, target));
   if (restart) { expectRestart = true; window.clearTimeout(expectTimer); expectTimer = window.setTimeout(() => { endExpectRestart(); fit(); }, DISPLAY_HOLD_MS); }
@@ -465,7 +477,7 @@ async function saveDisplay(target: Display, how: { defer?: boolean; reason: stri
     if (how.reason === 'manual') { setDisplayStatus(null); toast(t('applyFail')); } else setDisplayStatus('applyFail');
     return false;
   }
-  finally { displayBusy=false; el<HTMLButtonElement>('apply').disabled=false; el<HTMLFieldSetElement>('display-fields').disabled=false;
+  finally { displayBusy=false; el('apply').classList.remove('busy'); el<HTMLButtonElement>('apply').disabled=false; el<HTMLFieldSetElement>('display-fields').disabled=false;
     for (const id of ['codec', 'performance-mode']) el<HTMLInputElement | HTMLSelectElement>(id).disabled = false;
     render(); }
 }
@@ -529,7 +541,7 @@ function pageEvent(ev: number) {
   connection.send({type:'stats',stats:{ev,hidden:document.hidden?1:0,width:screen.clientWidth,height:screen.clientHeight,...viewport()}});
 }
 /** Which page build runs (raised with each build tried in the car). */
-const BUILD = 202612050030;
+const BUILD = 202612131400;
 /** What the browser says of the space it gives the page, to find the car's bar over a fullscreen page (2026-10-13):
  *  window, visual viewport (and its offset), screen, available screen, outer window, pixel ratio. */
 function viewport(): Record<string, number> {
@@ -747,7 +759,6 @@ window.setInterval(() => { syncNight(); applyTheme(); if (panel.open) render(); 
 attachPickers(panel, el<HTMLDialogElement>('picker'));
 // A second-level section (details) opened near the bottom of a short window unfolds below the fold: scroll it into
 // view, whole when it fits, else from its title (the 773×601 Tesla window shows about five rows).
-const settingsBody = panel.querySelector<HTMLElement>('.settings-body')!;
 panel.querySelectorAll<HTMLDetailsElement>('details').forEach(details => {
   details.addEventListener('toggle', () => {
     if (!details.open) return;

@@ -31,14 +31,17 @@ export function refreshPickers(): void { pickers.forEach(sync); }
 function place(menu: HTMLElement, row: HTMLElement): void {
   if (typeof innerHeight !== 'number' || !menu.style) return;
   const gap = 12, r = row.getBoundingClientRect();
+  // A menu opened upwards stops under the open panel's title bar (2026-12-13): it came up over the bar's line.
+  const bar = typeof document.querySelector === 'function' ? document.querySelector('dialog[open]:not(.picker) header')?.getBoundingClientRect().bottom ?? 0 : 0;
+  const ceiling = Math.max(gap, bar + 4);
   menu.style.maxHeight = '';
   const width = menu.offsetWidth, height = menu.offsetHeight;
-  const below = innerHeight - r.bottom - gap, above = r.top - gap;
+  const below = innerHeight - r.bottom - gap, above = r.top - ceiling;
   const down = height <= below || below >= above;
   menu.style.maxHeight = `${Math.max(120, down ? below : above) - 4}px`;
   const shown = Math.min(height, Math.max(120, down ? below : above) - 4);
   menu.style.left = `${Math.max(gap, Math.min(r.right - width, innerWidth - width - gap))}px`;
-  menu.style.top = `${down ? r.bottom + 4 : Math.max(gap, r.top - 4 - shown)}px`;
+  menu.style.top = `${down ? r.bottom + 4 : Math.max(ceiling, r.top - 4 - shown)}px`;
   menu.style.transformOrigin = down ? 'top right' : 'bottom right';
 }
 
