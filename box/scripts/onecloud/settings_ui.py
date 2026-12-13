@@ -72,6 +72,10 @@ button.done{border:0;font:inherit;font-weight:inherit;cursor:pointer}
 .done.icon{width:var(--hit2);min-width:0;padding:0;border-radius:50%}
 .done.icon svg{width:1.45rem;height:1.45rem}
 .done.fwd{grid-column:3;justify-self:end}
+/* A worded button is never narrower than its words: its least width was the round button's (--hit), so on a phone
+   「CarPlay 画面」 outgrew its column and covered 「设置」 in the title (390 pt, 2026-12-13). Now the title gives way,
+   off the centre and then cut short, as a navigation bar's title does. */
+.done:not(.icon){min-width:max-content}
 /* The way out says where it leads: Apple's Back button (the chevron alone) when the visit came from the CarPlay page
    (data-from, set by VISIT below), 「CarPlay 画面」 on the trailing edge for a browser that came by itself. */
 .done.back,:root[data-from] .done.fwd{display:none} :root[data-from] .done.back{display:inline-flex}
