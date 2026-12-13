@@ -45,7 +45,9 @@ function hintFor(): string {
   const hint = statusHint(state, (performance.now() - linkDownAt) / 1000);
   if (!hint.key) return '';
   const text = t(hint.key as Key);
-  return hint.seconds === null ? text : `${text}${language === 'zh' ? '' : ' '}${t('waited')}${hint.seconds}${t('secondsUnit')}`;
+  if (hint.seconds === null) return text;
+  const time = hint.seconds >= 60 ? `${hint.seconds / 60}${t('minutesUnit')}` : `${hint.seconds}${t('secondsUnit')}`;
+  return `${text}${language === 'zh' ? '' : ' '}${t('waited')}${time}`;
 }
 let lastAutoTarget = '', autoTimer = 0, displayBusy = false;
 /** A change that cannot wait for the next session (codec failed, a setting changed by hand): why, for the box's log. */
@@ -541,7 +543,7 @@ function pageEvent(ev: number) {
   connection.send({type:'stats',stats:{ev,hidden:document.hidden?1:0,width:screen.clientWidth,height:screen.clientHeight,...viewport()}});
 }
 /** Which page build runs (raised with each build tried in the car). */
-const BUILD = 202612131400;
+const BUILD = 202612131500;
 /** What the browser says of the space it gives the page, to find the car's bar over a fullscreen page (2026-10-13):
  *  window, visual viewport (and its offset), screen, available screen, outer window, pixel ratio. */
 function viewport(): Record<string, number> {
@@ -557,8 +559,8 @@ window.setInterval(()=>{
   const now=performance.now(),fps=frames*1000/Math.max(1,now-lastStats);frames=0;lastStats=now;
   // Plain punctuation between the facts (1.6.0: middle dots read as machine-made).
   const sep = language === 'zh' ? '，' : ', ';
-  el('stats').textContent=painted?`${canvas.width} × ${canvas.height}${sep}${fps.toFixed(0)} fps${sep}${display?.hevc ? 'H.265' : 'H.264'}`:t('noStream');
-  el('latency').textContent=painted?`${video.decodeLatencyMs.toFixed(0)} ms`:'–';
+  el('stats').textContent=painted?`${canvas.width} × ${canvas.height}${sep}${fps.toFixed(0)} fps${sep}${display?.hevc ? 'H.265' : 'H.264'}`:t('none');
+  el('latency').textContent=painted?`${video.decodeLatencyMs.toFixed(0)} ms`:t('none');
 },750);
 // Which browser the car runs.
 const chromeMajor=Number(/Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? 0),webView=/; wv\)/.test(navigator.userAgent)?1:0;

@@ -4,6 +4,14 @@ export type StatusHint = { key: string | null; seconds: number | null; boxLink: 
 
 /** Elapsed seconds without a link before the hint names the box as the problem (a normal connect takes well under 1 s). */
 export const SLOW_LINK_S = 3;
+/** The time waited, as the hint shows it (2026-12-13): none for the first 10 s, then in steps of 5 s, then whole
+ *  minutes. It went up every second, a number moving at the edge of the driver's view (CarPlay: as little to watch as
+ *  possible). null: say no time. */
+export const SHOW_WAIT_S = 10;
+export function waitShown(seconds: number): number | null {
+  if (!(seconds >= SHOW_WAIT_S)) return null;
+  return seconds < 60 ? Math.floor(seconds / 5) * 5 : Math.floor(seconds / 60) * 60;
+}
 
 export function statusHint(state: string, linkDownSeconds: number): StatusHint {
   switch (state) {
@@ -16,10 +24,10 @@ export function statusHint(state: string, linkDownSeconds: number): StatusHint {
     case 'connecting':
       // The first seconds of a connect say nothing; past them it is the box that is not answering.
       return linkDownSeconds < SLOW_LINK_S ? { key: null, seconds: null, boxLink: false }
-        : { key: 'reconnectingHint', seconds: Math.floor(linkDownSeconds), boxLink: false };
+        : { key: 'reconnectingHint', seconds: waitShown(linkDownSeconds), boxLink: false };
     case 'reconnecting':
       // A link that was up and dropped: the box, not the iPhone, is the question, and its own page is no help now.
-      return { key: 'reconnectingHint', seconds: linkDownSeconds >= SLOW_LINK_S ? Math.floor(linkDownSeconds) : null, boxLink: false };
+      return { key: 'reconnectingHint', seconds: waitShown(linkDownSeconds), boxLink: false };
     default: return { key: null, seconds: null, boxLink: true };
   }
 }

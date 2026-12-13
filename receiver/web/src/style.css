@@ -1,7 +1,7 @@
 /* Car-oriented host controls; the iPhone renders the CarPlay picture separately.
    CSS pixels are layout units, not physical millimetres. Confirm legibility on the actual car display. */
 :root { color-scheme: dark; --bg:#000; --cell:#1C1C1E; --cell-hi:#2C2C2E; --press:#3A3A3C; --sep:rgba(84,84,88,.6);
-  --label:#FFF; --secondary:rgba(235,235,245,.72); --tint:#0091FF; --tint-under-white:#0066D6; --green:#30D158; --green-text:#30D158; --red:#FF4245; --gray:#8E8E93;
+  --label:#FFF; --secondary:rgba(235,235,245,.72); --on-tint:#fff; --seg:#636366; --tile-blue:#0091FF; --tile-green:#30D158; --tile-orange:#FF9230; --tile-red:#FF4245; --tint:#0091FF; --tint-under-white:#0066D6; --green:#30D158; --green-text:#30D158; --red:#FF4245; --gray:#8E8E93;
   --fill:rgba(120,120,128,.24); --overlay:rgba(20,20,22,.88); --overlay-edge:rgba(255,255,255,.28);
   --orange:#FF9230; --chev:rgba(235,235,245,.55); --hair:.5px;
   /* Type: display (the state headline), title (sheet and banner), body (rows, hints, toasts), caption (Advanced only), mono (HUD). */
@@ -47,7 +47,11 @@ button:disabled { opacity:.45; cursor:default; }
 #overlay { position:absolute; top:0; right:0; bottom:0; left:0; inset:0; display:flex; align-items:center; justify-content:center;
   padding:max(var(--space-4),env(safe-area-inset-top)) var(--space-3) max(var(--space-4),env(safe-area-inset-bottom)); background:var(--bg); overflow:auto; pointer-events:none; }
 .welcome { width:min(760px,72vw); min-width:min(100%,22rem); text-align:center; animation:rise .45s cubic-bezier(.2,.8,.2,1) both; }
-.welcome h1 { font-size:var(--t-body); line-height:1.2; letter-spacing:.08em; text-transform:uppercase; font-weight:600; color:var(--secondary); margin:0 0 var(--space-2); }
+/* The brand is the app's icon (2026-12-13), the one on the CarPlay home screen and in the 「AutoPlay」 row, with a hairline
+   edge as iOS draws a light icon on a page; until then the word AUTOPLAY, spaced out in capitals, which iOS does not do. */
+.welcome h1.brand { width:4.4rem; height:4.4rem; margin:0 auto var(--space-3); border-radius:.98rem; overflow:hidden; box-shadow:0 0 0 1px rgba(255,255,255,.12); }
+.welcome h1.brand svg { display:block; width:100%; height:100%; }
+:root[data-theme=light] #overlay h1.brand { box-shadow:0 0 0 1px rgba(0,0,0,.08); }
 .status { display:flex; align-items:center; justify-content:center; gap:var(--space-2); font-size:var(--t-display); line-height:1.3; font-weight:600; letter-spacing:normal; margin:0; }
 #connection-hint { color:var(--secondary); font-size:var(--t-body); line-height:1.45; margin:var(--space-2) auto var(--space-4); max-width:30em; min-height:1.45em;
   font-variant-numeric:tabular-nums; text-wrap:pretty; }   /* the seconds waited tick without moving the line (2026-12-13) */
@@ -66,7 +70,7 @@ button:disabled { opacity:.45; cursor:default; }
 .group { background:var(--cell); border-radius:var(--radius); overflow:hidden; }
 .cell { display:flex; align-items:center; gap:var(--space-2); width:100%; min-height:var(--hit-primary); padding:var(--space-2) var(--space-3); position:relative;
   background:none; border:0; border-radius:0; color:inherit; text-align:left; text-decoration:none; font:inherit; font-size:var(--t-body); }
-.group > :not([hidden]) ~ :not([hidden]), .group details > .inner { border-top:var(--hair) solid var(--sep); }
+.group > :not([hidden]) ~ :not([hidden]) { border-top:var(--hair) solid var(--sep); }
 a.cell, button.cell, summary.cell, label.cell { cursor:pointer; transition:background-color .12s ease-out; }
 a.cell:active, button.cell:active, summary.cell:active, label.cell:active { background:var(--press); transition:none; }
 /* A link that leads nowhere for now (the box's own page while the box does not answer) is dimmed in place, as a
@@ -85,11 +89,17 @@ a.cell[aria-disabled=true] .tile, button.cell:disabled .tile { opacity:.4; }
   font-variant-numeric:tabular-nums; }   /* 2026-12-13: a value that updates (解码延迟, 当前画面) kept changing width */
 /* Icon tiles (iOS Settings): every row carries one, a white glyph on a coloured rounded square; the three categories on
    the left are plain words (1.3.2, asked for in the car). */
-.tile { width:2rem; height:2rem; flex:none; border-radius:.45rem; display:grid; place-items:center; color:#fff; }
-.tile .ico { width:1.25rem; height:1.25rem; }
-.tile.blue { background:var(--tint); } .tile.green { background:var(--green); } .tile.gray { background:var(--gray); }
-.tile.indigo { background:#6155F5; } .tile.orange { background:var(--orange); } .tile.purple { background:#CB30E0; }
-.tile.red { background:var(--red); } .tile.teal { background:#00C3D0; } .tile.dark { background:#636366; }
+.tile { width:2rem; height:2rem; flex:none; border-radius:.45rem; display:grid; place-items:center; color:#fff; --tile:var(--gray); background:var(--tile); }
+.tile .ico { width:1.25rem; height:1.25rem; fill:currentColor; stroke:none; }
+.tile.blue { --tile:var(--tile-blue); } .tile.green { --tile:var(--tile-green); } .tile.gray { --tile:var(--gray); }
+.tile.indigo { --tile:#6155F5; } .tile.orange { --tile:var(--tile-orange); } .tile.purple { --tile:#CB30E0; }
+.tile.red { --tile:var(--tile-red); } .tile.teal { --tile:#00C3D0; } .tile.dark { --tile:#636366; }
+/* Filled glyphs (2026-12-13), as iOS's Settings draws its tiles; outlines of thin lines until then. The box page's
+   TILES are the same drawings. Lines are as wide as the text's strokes (s, w wider where a line is the whole glyph); a
+   line through a shape (cut) and a hole are drawn in the tile's own colour; r rounds a filled shape's corners. */
+.tile .s { fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; } .tile .s.w { stroke-width:2.6; }
+.tile .cut { fill:none; stroke:var(--tile); stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; } .tile .cut.w { stroke-width:2.2; }
+.tile .r { stroke:currentColor; stroke-width:1.2; stroke-linejoin:round; } .tile .hole { fill:var(--tile); }
 /* The row that opens the panel shows the AutoPlay icon itself, as iOS's Settings shows an app's own icon beside its
    name (after 1.6.0: a gray tile with sliders, beside a row called 「AutoPlay 设置」 that leads elsewhere). */
 .tile.app { overflow:hidden; } .tile.app svg { width:100%; height:100%; display:block; }
@@ -107,11 +117,14 @@ summary { list-style:none; } summary::-webkit-details-marker { display:none; }
 /* A page that starts with a group, not a heading (Connection, 1.6.0): its top where the box page puts a category's first
    card (the chain, an untitled group). */
 .settings-page > .group:first-child { margin-top:.25rem; }
-.inner { padding:var(--space-2) var(--space-3) var(--space-3); }
-/* Advanced: the codec row and the switch rows inside one details, separated like the group's own cells; captions allowed. */
-.inner.advanced { padding:0; }
-.inner.advanced > .cell { padding-left:var(--space-3); padding-right:var(--space-3); }
-.inner.advanced > :not([hidden]) ~ :not([hidden]) { border-top:var(--hair) solid var(--sep); }   /* the hidden <select> behind a choice row is skipped */
+/* A group that folds (画质与兼容, 连接与兼容性; 2026-12-13): its title is the control, a group's title with a chevron in
+   the tint that turns as it opens, and its rows are a group of their own under it. It was a row with a tile like the
+   others and its rows in the same card, so they read as its siblings. The whole width is the touch target. */
+details.section { margin-top:.6rem; }
+summary.disclosure { display:flex; align-items:center; justify-content:space-between; gap:var(--space-2); min-height:var(--hit-secondary);
+  padding:0 var(--space-3); color:var(--secondary); font-size:1rem; font-weight:500; cursor:pointer; }
+summary.disclosure:active { opacity:.5; }
+summary.disclosure .chev::after { border-color:var(--tint); }
 /* Choice rows (picker.ts): the row is a button showing the current option; the <select> behind it is hidden and only
    holds the value. A native <select> list is drawn by the car browser at the OS size, outside this scale. */
 /* As iOS lays a row out: the label keeps its line, the value takes what is left and is cut with an ellipsis. */
@@ -219,14 +232,12 @@ button.text { border-radius:var(--radius); background:var(--cell); color:var(--l
 .settings-nav button { flex:none; display:flex; align-items:center; gap:var(--space-2); min-height:var(--hit-primary); border:0; border-radius:var(--radius); padding:var(--space-2) var(--space-3);
   font-weight:500; text-align:left; background:var(--cell); color:var(--label); }
 /* The chosen category as the iPad's Settings sidebar shows it: the tint fills the row. */
-.settings-nav button[aria-current=page] { background:var(--tint); color:#fff; }
+.settings-nav button[aria-current=page] { background:var(--tint); color:var(--on-tint); }
 .settings-nav button:active { background:var(--press); color:var(--label); }
 /* The rows end under the bar's button, as the box page's do (1.5.1). The .2rem keeps a row's focus ring inside the
    scroller and the same .2rem outwards puts the rows back in line; no room is kept for a scrollbar that is not there
    (it was, 15 px in a browser with standing scrollbars: the rows stopped short of the button on every page). */
 .settings-body { min-width:0; overflow:auto; overscroll-behavior:contain; margin:0 -.2rem; padding:0 .2rem max(var(--space-4),env(safe-area-inset-bottom)); }
-/* A page's first heading keeps the heading's own margin, as the box page's categories do (1.5.1; it was .25rem). */
-.spaced { margin-top:var(--space-3); }
 /* Rows inside the picture form's fieldset are separated like any other rows of a group. */
 .group fieldset > :not([hidden]) ~ :not([hidden]) { border-top:var(--hair) solid var(--sep); }
 /* Apply (1.4.0): an iOS action row, tint text across the row, that is there only while a picked value differs from
@@ -270,7 +281,7 @@ dialog.picker::backdrop { background:transparent; }
    chevron 2.40:1, now 3.02; green text (the box page's 正在使用) 2.22:1, now Apple's increased-contrast green, 4.54:1 -
    the green that fills a switch or a tile stays systemGreen. Sunlight on the car's screen washes out what is faint. */
 :root[data-theme=light] dialog, :root[data-theme=light] #overlay { color-scheme:light; color:var(--label); --bg:#F2F2F7; --cell:#FFF; --cell-hi:#FFF; --press:#D1D1D6; --sep:rgba(60,60,67,.24);
-  --label:#000; --secondary:rgba(60,60,67,.74); --tint:#0088FF; --tint-under-white:#007AFF; --green:#34C759; --green-text:#008932; --red:#FF383C; --orange:#FF8D28;
+  --label:#000; --secondary:rgba(60,60,67,.74); --seg:#FFF; --tile-blue:#0088FF; --tile-green:#34C759; --tile-orange:#FF8D28; --tile-red:#FF383C; --tint:#0088FF; --tint-under-white:#007AFF; --green:#34C759; --green-text:#008932; --red:#FF383C; --orange:#FF8D28;
   --fill:rgba(120,120,128,.14); --chev:rgba(60,60,67,.55); --hair:1px; }
 :root[data-theme=light] dialog:not(.picker)::backdrop { background:#F2F2F7; }
 :root[data-theme=light] dialog.picker { background:#FFF; box-shadow:0 12px 40px rgba(0,0,0,.22); }
@@ -282,8 +293,13 @@ dialog.picker::backdrop { background:transparent; }
   dialog header { padding-left:var(--space-3); padding-right:var(--space-3); }
   .settings-layout { display:flex; flex-direction:column; gap:var(--space-2); padding:var(--space-2) var(--space-3) 0; }
   #settings-notices > #toast { margin-left:var(--space-3); margin-right:var(--space-3); }
-  .settings-nav { flex:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-1); padding:0; overflow:visible; }
-  .settings-nav button { min-width:0; min-height:var(--hit-secondary); padding:var(--space-1); justify-content:center; font-size:1rem; text-align:center; overflow-wrap:anywhere; }
+  /* The categories as one segmented control (2026-12-13, iOS's: a capsule track, the chosen segment raised in it), as the
+     box page's; three separate buttons until then. The control is as high as the buttons were. */
+  .settings-nav { flex:none; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0; padding:.2rem; overflow:visible;
+    border-radius:calc(var(--hit-secondary) / 2); background:var(--fill); }
+  .settings-nav button { min-width:0; min-height:calc(var(--hit-secondary) - .4rem); padding:var(--space-1); justify-content:center; font-size:1rem; text-align:center; overflow-wrap:anywhere;
+    border-radius:calc(var(--hit-secondary) / 2 - .2rem); background:transparent; }
+  .settings-nav button[aria-current=page] { background:var(--seg); color:var(--label); font-weight:600; box-shadow:0 1px 4px rgba(0,0,0,.18); }
   .settings-body { flex:1; min-height:0; }
   h2 { font-size:1.4rem; }
 }
@@ -304,6 +320,14 @@ dialog.picker::backdrop { background:transparent; }
   /* An activity indicator keeps turning (2026-12-13): stopped, it looked like a page that had hung. It steps a spoke at
      a time and moves nothing across the screen. */
   .spinner { animation:spin .8s steps(8) infinite !important; }
+}
+/* Increase Contrast (2026-12-13, HIG Color: every colour in light, dark and increased contrast): Apple's
+   increased-contrast system colours, stronger greys and lines. The tiles keep their colours, having tokens of their
+   own (iOS's Settings icons do not change); by night, words on a colour fill turn black, the colours being lighter.
+   The box page has the same values. */
+@media (prefers-contrast:more) {
+  :root { --secondary:rgba(235,235,245,.86); --chev:rgba(235,235,245,.75); --sep:rgba(84,84,88,.95); --tint:#5CB8FF; --green:#4AD968; --green-text:#4AD968; --red:#FF6165; --orange:#FFA056; --on-tint:#000; }
+  :root[data-theme=light] dialog, :root[data-theme=light] #overlay { --secondary:rgba(60,60,67,.88); --chev:rgba(60,60,67,.75); --sep:rgba(60,60,67,.5); --tint:#1E6EF4; --green:#008932; --green-text:#008932; --red:#E9152D; --orange:#C55300; --on-tint:#fff; }
 }
 @media (prefers-reduced-transparency:reduce) {
   .capsule, #recovering .notice, header { background:#2C2C2E; }
