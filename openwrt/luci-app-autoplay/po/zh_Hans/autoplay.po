@@ -99,8 +99,8 @@ msgstr "腾讯云（DNSPod）"
 msgid "Which DNS service owns the name below. Without any name the Tesla opens https://autoplay.lan/ with the box's own certificate; whether its warning page offers \"continue\" is not verified."
 msgstr "下面这个域名由哪家 DNS 服务商管理。不填域名时，特斯拉打开 https://autoplay.lan/ 用的是盒子自己的证书；它的警告页是否提供「继续」尚未验证。"
 
-msgid "Own domain (DNSPod)"
-msgstr "自己的域名（DNSPod）"
+msgid "Domain (DNSPod)"
+msgstr "域名（DNSPod）"
 
 msgid "A full domain you manage in Tencent Cloud DNS (DNSPod), e.g. car.example.com. AutoPlay obtains the Let's Encrypt certificate with a DNS-01 challenge through the DNSPod API and answers the name locally for the Tesla; also add an A record for it pointing at 100.96.0.2 in the DNSPod console, so the name resolves through a public resolver too. The Tesla opens https://car.example.com/ without a warning."
 msgstr "你在腾讯云 DNS（DNSPod）里管理的完整域名，例如 car.example.com。AutoPlay 通过 DNSPod API 完成 DNS-01 验证申请 Let's Encrypt 证书，并在本地为特斯拉解析这个域名；建议同时在 DNSPod 控制台加一条指向 100.96.0.2 的 A 记录。特斯拉打开 https://car.example.com/ 不会有警告。"
@@ -124,7 +124,7 @@ msgid "Check for a new version daily"
 msgstr "每天检查新版本"
 
 msgid "Only shows that there is one; nothing is installed until you click \"Update now\". Before updating, the iPhones, certificates and settings are backed up; a version that does not start is replaced by the previous one."
-msgstr "只提示有新版本，点「立即升级」才会安装。升级前会备份 iPhone、证书和设置；新版本起不来会自动退回原来的版本。"
+msgstr "只提示有新版本，点「立即升级」才会安装。升级前会备份 iPhone、证书和设置；新版本无法启动时会自动退回原来的版本。"
 
 msgid "Download mirror"
 msgstr "下载镜像"
@@ -135,7 +135,7 @@ msgstr "连不上 GitHub 时改用这个地址前缀下载。发布带签名，�
 msgid "Network check unavailable (service starting or stopped)."
 msgstr "网络检查暂不可用（服务启动中或已停止）。"
 
-msgid "No own name set."
+msgid "No custom domain set."
 msgstr "没有设置自定义域名。"
 
 msgid "certificate installed"

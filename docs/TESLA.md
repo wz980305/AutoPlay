@@ -74,6 +74,7 @@ iOS 27 用 `uiAppearanceUpdate` + `mapAppearanceUpdate`（`/info` 要声明 `ena
 | 是否用了无边框跳转 | （待填） |
 | 证书警告页是否有"继续"（IP 直连时） | （待填） |
 | 音频解锁后 `AudioContext` 状态、播报音量感受 | （待填） |
+| 车机浏览器装的西文字体、中文字体，`prefers-contrast`（探测页「环境」一节，2026-12-13 起记录；界面审查 `docs/UI-1.8.0.md` 提议 9） | （待填） |
 
 ## 7a. 特斯拉上还没有答案的
 

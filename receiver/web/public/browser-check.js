@@ -35,13 +35,17 @@
  d.getElementById('browser-check-title').textContent=t('title');button.setAttribute('aria-label',t('back'));
  state.textContent=t('checking');note.textContent=t('checkingNote');button.hidden=true;
  /* name: the technical row; plainKey: what a driver reads when a required one is missing (one line per cause, no repeats). */
+ /* A check that did not pass goes above those that did (2026-12-13): the one that matters was the last row, under six
+    「通过」 and below the fold of the car's window. */
+ var bad=0;
  function add(name,ok,required,detail,plainKey){var kind=ok?'ok':required?'missing':'limited',row=d.createElement('li'),label=d.createElement('b'),value=d.createElement('span');
   row.className=kind;label.appendChild(d.createTextNode(name));
   if(!ok){var why=d.createElement('small');why.appendChild(d.createTextNode(detail));label.appendChild(why);}
-  value.appendChild(d.createTextNode(t(kind)));row.appendChild(label);row.appendChild(value);list.appendChild(row);
+  value.appendChild(d.createTextNode(t(kind)));row.appendChild(label);row.appendChild(value);
+  if(ok)list.appendChild(row);else{list.insertBefore(row,list.children[bad]||null);bad++;}
   if(!ok&&required){failures++;if(plainKey)plain[plainKey]=true;}}
  function report(){if(agent)agent.textContent=t('agent')+w.navigator.userAgent;}
- function plainWords(){var keys=['secure','video','old'],out=[];for(var i=0;i<keys.length;i++)if(plain[keys[i]])out.push(t(keys[i]));return out.join(lang==='zh'?'；':'; ');}
+ function plainWords(){var keys=['secure','video','old'],out=[];for(var i=0;i<keys.length;i++)if(plain[keys[i]])out.push(t(keys[i]));return out.join(lang==='zh'?'、':', ');}
  function finish(){if(api.done||pending)return;api.done=true;api.allowed=failures===0;
   if(!api.allowed){panel.style.display='block';state.textContent=t('failTitle');note.textContent=t('failNote')+plainWords();if(advice)advice.textContent=t(plain.secure?'adviceSecure':'advice');report();return;}
   state.textContent=t('passTitle');note.textContent=t('passNote');timer=w.setTimeout(function(){if(!api.ready)api.appFailed();},12000);}
@@ -49,8 +53,11 @@
  api.appFailed=function(){w.clearTimeout(timer);panel.style.display='block';state.textContent=t('appFailed');note.textContent=t('appFailedNote');if(advice)advice.textContent=t('advice');report();button.disabled=true;button.hidden=true;};
  /* Opened from the panel (main.ts passes back): the chevron returns there, as a pushed iOS page does; 1.6.0-1.6.3 only
     hid this page, which left the driver on CarPlay with the panel closed (owner, 2026-11-14). */
- api.show=function(back){api.back=back||null;panel.style.display='block';};
- button.onclick=function(){if(!(api.allowed&&api.ready))return;panel.style.display='none';var back=api.back;api.back=null;if(back)back();};
+ api.show=function(back){api.back=back||null;panel.className=back?'bc push':'bc';panel.style.display='block';panel.scrollTop=0;edge();};
+ button.onclick=function(){if(!(api.allowed&&api.ready))return;panel.style.display='none';panel.className='bc';var back=api.back;api.back=null;if(back)back();};
+ /* The bar's line only once the list scrolls under it, as the panel's (2026-12-13). */
+ function edge(){var top=!(panel.scrollTop>0);if(panel.classList)panel.classList.toggle('at-top',top);}
+ if(panel.addEventListener)panel.addEventListener('scroll',edge);edge();
  var zh=lang==='zh';
  add(zh?'安全连接':'Secure connection',w.isSecureContext===true,true,zh?'视频解码需要安全上下文。':'Video decoding needs a secure context.','secure');
  add(zh?'实时连接':'Live connection',typeof w.WebSocket==='function',true,zh?'接收画面与发送触控。':'Receives the picture, sends touches.','old');

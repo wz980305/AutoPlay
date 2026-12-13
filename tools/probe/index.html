@@ -234,6 +234,7 @@ http://captive.apple.com/hotspot-detect.html</textarea>
       r_inner: 'innerWidth × innerHeight', r_outer: 'outerWidth × outerHeight', r_dpr: 'devicePixelRatio',
       r_vv: 'visualViewport.scale / 尺寸', r_secure: 'isSecureContext', r_proto: '页面协议与地址',
       r_scheme: 'prefers-color-scheme（实时）', r_motion: 'prefers-reduced-motion', r_lang: 'navigator.language',
+      r_contrast: 'prefers-contrast', r_fontsLatin: '已装的西文字体', r_fontsCjk: '已装的中文字体',
       r_cores: 'hardwareConcurrency / deviceMemory', r_orient: 'screen.orientation', r_visibility: 'visibilityState（实时）',
       r_pointer: 'pointer / hover 媒体查询', r_online: 'navigator.onLine',
       r_vd: 'WebCodecs VideoDecoder', r_vd_h264: 'H.264 avc1.42E01F 1280×720', r_vd_h264_hw: '…硬件优先',
@@ -297,6 +298,7 @@ http://captive.apple.com/hotspot-detect.html</textarea>
       r_inner: 'innerWidth × innerHeight', r_outer: 'outerWidth × outerHeight', r_dpr: 'devicePixelRatio',
       r_vv: 'visualViewport.scale / size', r_secure: 'isSecureContext', r_proto: 'page protocol and address',
       r_scheme: 'prefers-color-scheme (live)', r_motion: 'prefers-reduced-motion', r_lang: 'navigator.language',
+      r_contrast: 'prefers-contrast', r_fontsLatin: 'Latin fonts installed', r_fontsCjk: 'Chinese fonts installed',
       r_cores: 'hardwareConcurrency / deviceMemory', r_orient: 'screen.orientation', r_visibility: 'visibilityState (live)',
       r_pointer: 'pointer / hover media queries', r_online: 'navigator.onLine',
       r_vd: 'WebCodecs VideoDecoder', r_vd_h264: 'H.264 avc1.42E01F 1280×720', r_vd_h264_hw: '…prefer-hardware',
@@ -459,6 +461,20 @@ http://captive.apple.com/hotspot-detect.html</textarea>
     } catch (e) { set('env', 'scheme', errName(e), 'na'); }
     try { set('env', 'motion', window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduce' : 'no-preference', 'info'); } catch (e) { set('env', 'motion', errName(e), 'na'); }
     try { set('env', 'lang', navigator.language + ' [' + (navigator.languages || []).join(',') + ']', 'info'); } catch (e) { set('env', 'lang', errName(e), 'na'); }
+    try { set('env', 'contrast', window.matchMedia('(prefers-contrast: more)').matches ? 'more' : 'no-preference', 'info'); } catch (e) { set('env', 'contrast', errName(e), 'na'); }
+    // Which fonts the car's browser has (2026-12-13, UI review): the pages name SF and PingFang, which a Tesla lacks, so
+    // what the driver reads is whatever its Linux falls back to. A family is there when text set in it measures
+    // differently from both generic fallbacks.
+    try {
+      var c = document.createElement('canvas').getContext('2d');
+      var has = function (family, sample) {
+        var w = function (font) { c.font = '32px ' + font; return c.measureText(sample).width; };
+        return w('"' + family + '", monospace') !== w('monospace') || w('"' + family + '", serif') !== w('serif');
+      };
+      var found = function (list, sample) { var out = []; for (var i = 0; i < list.length; i++) if (has(list[i], sample)) out.push(list[i]); return out.join(', ') || t('na'); };
+      set('env', 'fontsLatin', found(['Inter', 'Roboto', 'Noto Sans', 'Open Sans', 'Lato', 'Ubuntu', 'Cantarell', 'DejaVu Sans', 'Liberation Sans', 'Arial', 'Helvetica', 'Gotham', 'Montserrat'], 'AutoPlay iPhone 1280 × 720'), 'info');
+      set('env', 'fontsCjk', found(['Noto Sans CJK SC', 'Noto Sans SC', 'Source Han Sans SC', 'Source Han Sans CN', 'WenQuanYi Micro Hei', 'WenQuanYi Zen Hei', 'Droid Sans Fallback', 'PingFang SC', 'Microsoft YaHei', 'HarmonyOS Sans SC'], 'AutoPlay 1280 等待画面'), 'info');   // Latin in the sample: every CJK font falls back to the same face for Chinese, not for these
+    } catch (e) { set('env', 'fontsLatin', errName(e), 'na'); }
     try { set('env', 'cores', String(navigator.hardwareConcurrency) + ' / ' + (navigator.deviceMemory !== undefined ? navigator.deviceMemory + ' GB' : t('na')), 'info'); } catch (e) { set('env', 'cores', errName(e), 'na'); }
     try { set('env', 'orient', screen.orientation ? screen.orientation.type + ' ' + screen.orientation.angle + '°' : t('na'), 'info'); } catch (e) { set('env', 'orient', errName(e), 'na'); }
     try {

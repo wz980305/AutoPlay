@@ -6,7 +6,7 @@ const code=fs.readFileSync(new URL('./public/browser-check.js',import.meta.url),
 const tree=ts.createSourceFile('classic.js',code,ts.ScriptTarget.ES5,true,ts.ScriptKind.JS);
 function syntax(n){assert(![ts.SyntaxKind.ArrowFunction,ts.SyntaxKind.ClassDeclaration,ts.SyntaxKind.TemplateExpression,ts.SyntaxKind.AwaitExpression].includes(n.kind));if(ts.isVariableDeclarationList(n))assert.equal(n.flags&(ts.NodeFlags.Let|ts.NodeFlags.Const),0);ts.forEachChild(n,syntax);} syntax(tree);
 function setup(modern,codec=true){
- const nodes={}; function node(){return {style:{},children:[],disabled:true,attributes:{},appendChild(n){this.children.push(n);},setAttribute(k,v){this.attributes[k]=v;}};}
+ const nodes={}; function node(){return {style:{},children:[],disabled:true,attributes:{},appendChild(n){this.children.push(n);},insertBefore(n,ref){const i=ref?this.children.indexOf(ref):-1;if(i<0)this.children.push(n);else this.children.splice(i,0,n);},setAttribute(k,v){this.attributes[k]=v;}};}
  const d={getElementById(id){return nodes[id]??=node();},createElement(tag){const n=node();if(tag==='canvas')n.getContext=()=>({});if(modern&&tag==='script')n.noModule=false;if(modern&&tag==='dialog')n.showModal=()=>{};return n;},createTextNode(s){return s;},documentElement:modern?{requestFullscreen(){}}:{}};
  const w={navigator:{userAgent:modern?'Modern':'Android 4.2.2 Firefox/68'},setTimeout(){return 1;},clearTimeout(){},isSecureContext:true,WebSocket:function(){}};
  if(modern)Object.assign(w,{AudioContext:function(){},PointerEvent:function(){},AudioDecoder:function(){},VideoDecoder:{isConfigSupported:()=>Promise.resolve({supported:codec})},MediaSource:{isTypeSupported:()=>true}});
@@ -22,12 +22,14 @@ let old=setup(false);assert.equal(old.w.F50BrowserCheck.allowed,false);assert.eq
 // Driver view (viewer audit V10): one headline, the missing things in plain words (each cause once), the Tesla advice.
 assert.equal(old.nodes['browser-check-title'].textContent,'兼容性检测','the panel row\'s name (1.6.4, owner: row and title one name); short (Apple: under 15 characters), the result is the first line');
 assert.equal(old.nodes['browser-check-status'].textContent,'此浏览器无法显示 CarPlay 画面');
-assert.equal(old.nodes['browser-check-note'].textContent,'缺少：视频解码；较新的浏览器','plain words, no asides in brackets (1.6.0)');
+assert.equal(old.nodes['browser-check-note'].textContent,'缺少：视频解码、较新的浏览器','plain words, no asides in brackets (1.6.0), listed with 、 (2026-12-13; it was 「；」)');
+// 2026-12-13: what did not pass comes first, in the order found; what passed follows.
+assert.deepEqual(old.nodes['browser-check-list'].children.map(n=>n.className),['missing','missing','missing','missing','ok','ok','ok'],'the failed checks lead the list');
 assert.equal(old.nodes['browser-check-advice'].textContent,'请在「控制 › 软件」更新车辆软件后再试。','one thing to do, in the Tesla\'s own menu (1.6.0)');
 assert.equal(old.nodes['browser-check-agent'].textContent,'浏览器上报：Android 4.2.2 Firefox/68','the browser\'s own report, only when something failed');
 assert(!/轻点|声音|tap/i.test(code.split('var T={')[1].split('};')[0]),'no word about a first sound: the page has played none since 1.3.0');
 { // English when this browser saved it; an insecure page is named as such, not as a missing API.
-  const nodes={}; function node(){return {style:{},children:[],disabled:true,attributes:{},appendChild(n){this.children.push(n);},setAttribute(k,v){this.attributes[k]=v;}};}
+  const nodes={}; function node(){return {style:{},children:[],disabled:true,attributes:{},appendChild(n){this.children.push(n);},insertBefore(n,ref){const i=ref?this.children.indexOf(ref):-1;if(i<0)this.children.push(n);else this.children.splice(i,0,n);},setAttribute(k,v){this.attributes[k]=v;}};}
   const d={getElementById(id){return nodes[id]??=node();},createElement(tag){const n=node();if(tag==='canvas')n.getContext=()=>({});if(tag==='script')n.noModule=false;if(tag==='dialog')n.showModal=()=>{};return n;},createTextNode(s){return s;},documentElement:{}};
   const w={navigator:{userAgent:'Modern'},setTimeout(){return 1;},clearTimeout(){},isSecureContext:false,WebSocket:function(){},AudioContext:function(){},PointerEvent:function(){},AudioDecoder:function(){},VideoDecoder:{isConfigSupported:()=>Promise.resolve({supported:true})},localStorage:{getItem:k=>k==='f50-language'?'en':null}};
   vm.runInNewContext(code,{window:w,document:d});await Promise.resolve();

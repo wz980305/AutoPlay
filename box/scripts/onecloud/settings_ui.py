@@ -18,12 +18,22 @@ import re
 from html import escape
 
 # The two sets of colours. Dark is the CarPlay page's (style.css :root); light is iOS's light set of the same roles.
+# 2026-12-13, contrast by day (HIG Accessibility; the numbers are in style.css): grey .7 -> .74, chevron .45 -> .55, and
+# --green-text for green words (正在使用), Apple's increased-contrast green by day (systemGreen on white is 2.2:1). The
+# capsule takes the page's colours (--cap*): by day it was the night's dark pill on a light page.
 DARK = ("--bg:#000;--cell:#1C1C1E;--press:#3A3A3C;--sep:rgba(84,84,88,.6);--label:#FFF;--secondary:rgba(235,235,245,.72);"
-        "--tint:#0091FF;--btn:#0066D6;--green:#30D158;--orange:#FF9230;--red:#FF4245;--fill:rgba(120,120,128,.24);"
-        "--chev:rgba(235,235,245,.55);color-scheme:dark")
-LIGHT = ("--bg:#F2F2F7;--cell:#FFF;--press:#D1D1D6;--sep:rgba(60,60,67,.24);--label:#000;--secondary:rgba(60,60,67,.7);"
-         "--tint:#0088FF;--btn:#007AFF;--green:#34C759;--orange:#FF8D28;--red:#FF383C;--fill:rgba(120,120,128,.14);"
-         "--chev:rgba(60,60,67,.45);color-scheme:light")
+        "--tint:#0091FF;--btn:#0066D6;--green:#30D158;--green-text:#30D158;--orange:#FF9230;--red:#FF4245;--fill:rgba(120,120,128,.24);"
+        "--chev:rgba(235,235,245,.55);--cap:rgba(20,20,22,.88);--cap-fg:#fff;--cap-edge:rgba(255,255,255,.28);color-scheme:dark")
+LIGHT = ("--bg:#F2F2F7;--cell:#FFF;--press:#D1D1D6;--sep:rgba(60,60,67,.24);--label:#000;--secondary:rgba(60,60,67,.74);"
+         "--tint:#0088FF;--btn:#007AFF;--green:#34C759;--green-text:#008932;--orange:#FF8D28;--red:#FF383C;--fill:rgba(120,120,128,.14);"
+         "--chev:rgba(60,60,67,.55);--cap:rgba(255,255,255,.94);--cap-fg:#000;--cap-edge:rgba(0,0,0,.08);color-scheme:light")
+# The activity indicator (2026-12-13): eight spokes fading round the circle, turned a spoke at a time - the indicator of
+# Apple's platforms, drawn here; a mask over the text colour. The CarPlay page's .spinner is the same drawing.
+SPOKES = ("url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='%23000' "
+          "stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 2.5v5'/%3E%3Cpath d='M18.7 5.3l-3.5 3.5' opacity='.3'/%3E"
+          "%3Cpath d='M21.5 12h-5' opacity='.3'/%3E%3Cpath d='M18.7 18.7l-3.5-3.5' opacity='.3'/%3E%3Cpath d='M12 21.5v-5' "
+          "opacity='.35'/%3E%3Cpath d='M5.3 18.7l3.5-3.5' opacity='.45'/%3E%3Cpath d='M2.5 12h5' opacity='.6'/%3E"
+          "%3Cpath d='M5.3 5.3l3.5 3.5' opacity='.8'/%3E%3C/svg%3E\") center/contain no-repeat")
 
 STYLE = """
 /* Which colours: the theme the CarPlay page handed over (data-theme, set by THEME below) wins; without one the
@@ -45,12 +55,17 @@ font:1.2rem/1.45 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","N
    toolbars and sheets): the way back or 取消 on the leading edge, the title in the middle, an action on the trailing
    edge. Until then the title sat on the left and the one button on the right. */
 header{position:-webkit-sticky;position:sticky;top:0;z-index:3;background:var(--bg);border-bottom:1px solid var(--sep)}
+/* The line under the bar shows once the page scrolls under it (2026-12-13, SCRIPT sets .top; Apple's bars have no line
+   at rest). Without a script it stays, as before. */
+header{transition:border-color .2s ease-out} header.top{border-bottom-color:transparent}
 header>div{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:var(--s3);max-width:1440px;margin:0 auto;min-height:var(--bar);
 padding:max(var(--s2),env(safe-area-inset-top)) max(var(--s4),env(safe-area-inset-right)) var(--s2) max(var(--s4),env(safe-area-inset-left))}
 h1{grid-column:2;grid-row:1;font-size:1.6rem;line-height:1.3;font-weight:600;letter-spacing:normal;margin:0;min-width:0;text-align:center;
 overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .done{grid-column:1;grid-row:1;justify-self:start;display:inline-flex;align-items:center;justify-content:center;min-height:var(--hit2);min-width:var(--hit);padding:var(--s1) var(--s3);
-border-radius:var(--radius);background:var(--cell);color:var(--label);font-weight:600;text-decoration:none;white-space:nowrap}
+border-radius:2rem;background:var(--cell);color:var(--label);font-weight:600;text-decoration:none;white-space:nowrap}
+/* A worded bar button is a capsule, the round button's sibling (2026-12-13, iOS 26's bar buttons): 「取消」 was a
+   rounded square beside the circles of ‹ and ✕. */
 .done:active{opacity:.5}
 header form{display:contents}
 button.done{border:0;font:inherit;font-weight:inherit;cursor:pointer}
@@ -110,22 +125,26 @@ background:none;border:0;border-radius:0;color:inherit;font:inherit;text-align:l
 .cell.empty .main b{color:var(--secondary);font-weight:400}
 /* A row that carries a paragraph (an update's notes): its tile stays with the first line. */
 .cell.tall{align-items:flex-start} .cell.tall .tile{margin-top:.1rem}
-.cell .value{color:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:55%}
-.cell.on .value{color:var(--green)}
+.cell .value{color:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;max-width:55%;font-variant-numeric:tabular-nums}
+.cell.on .value{color:var(--green-text)}
 button.cell,a.cell,label.cell,summary.cell{cursor:pointer}
 button.cell:active,a.cell:active,label.cell:active,summary.cell:active{background:var(--press)}
 .cell.action{color:var(--tint);justify-content:center;font-weight:500}
 .cell.destructive{color:var(--red);justify-content:center;font-weight:500}
 .cell a{color:var(--tint);text-decoration:none}
+.cell a:active,.banner a:active{opacity:.5}   /* a link needs a press state too (2026-12-13, HIG Buttons) */
 .chev{flex:none;display:block}
-.chev::after{content:"";display:block;width:.5rem;height:.5rem;margin-right:.25rem;border:solid var(--chev);border-width:0 2px 2px 0;transform:rotate(-45deg)}
+.chev::after{content:"";display:block;width:.5rem;height:.5rem;margin-right:.25rem;border:solid var(--chev);border-width:0 2px 2px 0;transform:rotate(-45deg);
+transition:transform .2s ease-out}   /* a row that unfolds turns its chevron (2026-12-13), as the panel's */
 details[open]>summary .chev::after{transform:rotate(45deg)}
 summary{list-style:none} summary::-webkit-details-marker{display:none}
 .tile{width:2rem;height:2rem;flex:none;border-radius:.45rem;display:grid;place-items:center;color:#fff;background:#8E8E93}
 .tile svg{width:1.25rem;height:1.25rem}
 .tile.blue{background:var(--tint)} .tile.green{background:var(--green)} .tile.orange{background:var(--orange)}
 .tile.red{background:var(--red)} .tile.gray{background:#8E8E93} .tile.indigo{background:#6155F5}
-.spin{width:1.4rem;height:1.4rem;margin:0 .3rem;flex:none;border-radius:50%;border:3px solid var(--fill);border-top-color:var(--label);animation:spin .9s linear infinite}
+.spin{width:1.4rem;height:1.4rem;margin:0 .3rem;flex:none;background:currentColor;-webkit-mask:@SPOKES@;mask:@SPOKES@;animation:spin .8s steps(8) infinite}
+/* Still looking while some are listed (2026-12-13): the indicator beside the group's title, as iOS's Bluetooth list. */
+.group-title .spin{display:inline-block;vertical-align:-.15em;width:1rem;height:1rem;margin:0 0 0 .5rem}
 @keyframes spin{to{transform:rotate(360deg)}}
 .cell[aria-busy=true] .main b{color:var(--secondary)}
 /* A field in a row keeps to the right and leaves the line to its label. */
@@ -157,17 +176,21 @@ input::placeholder{color:var(--secondary)}
 progress{display:block;width:100%;height:.4rem;margin-top:.55rem;-webkit-appearance:none;appearance:none;border:0;border-radius:.2rem;background:var(--fill);overflow:hidden;color:var(--tint)}
 progress::-webkit-progress-bar{background:var(--fill)} progress::-webkit-progress-value{background:var(--tint);border-radius:.2rem} progress::-moz-progress-bar{background:var(--tint)}
 .value.busy{display:inline-flex;align-items:center}
-.value.busy .spin{width:1.1rem;height:1.1rem;border-width:2px;margin:0 .45rem 0 0}
+.value.busy .spin{width:1.1rem;height:1.1rem;margin:0 .45rem 0 0}
 /* A notice: what happened in bold, what to do under it in the secondary colour (1.6.0). */
 .banner>span{display:flex;flex-direction:column;gap:.1rem;min-width:0}
-.banner b{font-weight:600} .banner span span{color:var(--secondary)}
+.banner b{font-weight:600;text-wrap:balance} .banner span span{color:var(--secondary);text-wrap:pretty}
+/* The notices sit at the top of each category's page, in the right-hand column (2026-12-13): across the whole width
+   they pushed the categories down, by a notice's height each, and with two of them 「高级」 left the car's window.
+   Every category still shows them (layout(), before each page's own content). */
+.pane>.alerts{max-width:none;margin:.25rem 0 var(--s4);padding:0}
 .banner a{display:block;padding:.35rem 0 .1rem;color:var(--tint);font-weight:600;text-decoration:none}
 /* What an action could not do (capsule(), 1.6.2): one sentence in a capsule at the page's foot, as the CarPlay page's
    notices, gone by itself after 6 s - by CSS alone, so without JS too. 1.6.0-1.6.1: Apple's alert in the middle. */
 .capsule{position:fixed;left:50%;bottom:max(var(--s4),env(safe-area-inset-bottom));z-index:10;transform:translateX(-50%);
 width:max-content;max-width:calc(100% - 2 * var(--s4));margin:0;padding:var(--s2) var(--s4);border-radius:1.4rem;
-background:rgba(20,20,22,.88);border:1px solid rgba(255,255,255,.28);color:#fff;font-size:1.05rem;line-height:1.4;text-align:center;
-box-shadow:0 8px 30px rgba(0,0,0,.35);animation:rise .3s cubic-bezier(.2,.8,.2,1),fade .3s 6s forwards}
+background:var(--cap);border:1px solid var(--cap-edge);color:var(--cap-fg);font-size:1.05rem;line-height:1.4;text-align:center;
+box-shadow:0 8px 30px rgba(0,0,0,.2);animation:rise .3s cubic-bezier(.2,.8,.2,1),fade .3s 6s forwards}
 @keyframes rise{from{opacity:0;transform:translate(-50%,10px)}}
 @keyframes fade{to{opacity:0;visibility:hidden}}
 
@@ -200,11 +223,13 @@ label.cell{flex-direction:column;align-items:stretch;gap:.5rem} label.cell input
 /* A window too low to hold the bar and the four categories at once (a phone on its side): nothing stays put, the
    page scrolls as a whole. The Tesla's lowest window is 560 px. */
 @media (max-height:479px){header,.nav{position:static}}
-@media (prefers-reduced-motion:reduce){.link.wait,.spin{animation:none}.capsule{animation:fade 0s 6s forwards}}
+@media (prefers-reduced-motion:reduce){.link.wait{animation:none}.spin{animation:spin .8s steps(8) infinite}
+.capsule{animation:fade 0s 6s forwards}.chev::after,header{transition:none}}
 """
 # What a page carries: the sheet without its comments, which are for whoever reads this file (they were a seventh of
 # every page, and a test could "find" a sentence that only a comment said).
-CSS = re.sub(r"\n\s*\n+", "\n", re.sub(r"/\*.*?\*/", "", STYLE.replace("@LIGHT@", LIGHT).replace("@DARK@", DARK), flags=re.S))
+CSS = re.sub(r"\n\s*\n+", "\n", re.sub(r"/\*.*?\*/", "", STYLE.replace("@LIGHT@", LIGHT).replace("@DARK@", DARK).replace("@SPOKES@", SPOKES),
+                                       flags=re.S))
 
 # What the CarPlay page hands over with its link (1.5.0): ?night=1 or 0, what its 夜间模式 asks the iPhone for at that
 # moment, and from=panel or page, where the link was tapped (the settings panel or the waiting screen). This page
@@ -244,6 +269,9 @@ SCRIPT = ('<script>(function(){var out=document.querySelector("a.done.back");'
           'document.addEventListener("toggle",function(e){var d=e.target;if(!d.open||d.tagName!=="DETAILS")return;'
           'var r=d.getBoundingClientRect();if(r.bottom<=innerHeight)return;'
           'd.scrollIntoView({block:r.height>innerHeight?"start":"end",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})},true);'
+          # The line under the title bar only once the page scrolls under it (2026-12-13; CSS header.top).
+          'var bar=document.querySelector("header");function edge(){if(bar)bar.classList.toggle("top",(window.scrollY||window.pageYOffset||0)<=0)}'
+          'addEventListener("scroll",edge,{passive:true});edge();'
           'var nav=document.querySelector(".nav");if(!nav)return;var links=nav.querySelectorAll("a");'
           # A page opened at a category (after an action: /?m=…#update) starts at the top, as a tap on a category does:
           # the browser's jump to the fragment hid the notices above the categories. A reload keeps its place.
@@ -355,10 +383,12 @@ def flow(content):
 PANES = (("iphone", "iPhone"), ("net", "网络"), ("update", "更新"), ("more", "高级"))
 
 
-def layout(panes, marked=()):
-    """panes: {id: html}; marked: the ids whose category carries a red dot (an update to install)."""
+def layout(panes, marked=(), notices=""):
+    """panes: {id: html}; marked: the ids whose category carries a red dot (an update to install); notices: banners,
+    at the top of every category's page (2026-12-13: above the categories, across the width, they pushed them down)."""
     first = PANES[0][0]
-    pages = "".join(f'<section class="pane{" first" if key == first else ""}" id={key} aria-label="{label}">{panes.get(key, "")}</section>'
+    lead = alerts(notices)
+    pages = "".join(f'<section class="pane{" first" if key == first else ""}" id={key} aria-label="{label}">{lead}{panes.get(key, "")}</section>'
                     for key, label in PANES[1:] + PANES[:1])
     links = "".join(f'<a href="#{key}"{" class=first" if key == first else ""}>{label}{"<i>1</i>" if key in marked else ""}</a>'
                     for key, label in PANES)
@@ -450,8 +480,9 @@ def hidden(nonce, **values):
     return "".join(f'<input type=hidden name={k} value="{escape(v)}">' for k, v in fields.items())
 
 
-def group(title, cells, foot=""):
-    head = f'<p class=group-title>{escape(title)}</p>' if title else ''
+def group(title, cells, foot="", busy=False):
+    """busy: the activity indicator beside the title (a list still being filled, 2026-12-13)."""
+    head = f'<p class=group-title>{escape(title)}{"<span class=spin aria-hidden=true></span>" if busy else ""}</p>' if title else ''
     tail = f'<p class=foot>{foot}</p>' if foot else ""
     return f'<section>{head}<div class=group>{cells}</div>{tail}</section>'
 
@@ -521,9 +552,12 @@ def pairing_panel(pair, nonce):
             f'<button class=cell name=action value=pick>{tile("gray", "phone")}{device_name(f["name"], f["address"], twins)}'
             '<span class=chev></span></button></form>'
             for f in pair.get("found", []))
+        # Still looking once some are listed: the indicator stays beside the group's title (2026-12-13; it went with
+        # the first phone found, and the list looked finished while the search went on).
+        listed = bool(found)
         found = found or '<div class="cell empty" aria-busy=true><span class=spin></span><span class=main><b>正在寻找附近的 iPhone…</b></span></div>'
         error = banner(pair["error"], "bad") if pair.get("error") else ""
-        return f'{error}{group("附近的 iPhone", found)}', True
+        return f'{error}{group("附近的 iPhone", found, busy=listed)}', True
     if phase == "pairing":
         return (group("", f'<div class=cell aria-busy=true><span class=spin></span><span class=main><b>正在连接「{escape(pair.get("name", ""))}」</b>'
                       '</span></div>'), True)

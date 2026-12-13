@@ -430,7 +430,9 @@ console.log('View areas: shapes learned once, switched without reconnecting.');
   { // 1.5.0: the text for "no token" names what helps (power, hotspot, reload), not a button the box page no longer has.
     const i18n=readFileSync(new URL('./src/i18n.ts',import.meta.url),'utf8');
     assert.doesNotMatch(i18n,/在车机打开|open on the car/);
-    assert.match(i18n,/accessHint: \['[^']*刷新本页。', '[^']*reload this page\.'\]/);
+    assert.match(i18n,/accessHint: \['[^']*然后重新载入。', '[^']*then reload\.'\]/);
+    // 2026-12-13: and a row that reloads, shown in that state only (HIG Writing: a button, not a description)
+    assert.match(i18n,/reload: \['重新载入', 'Reload'\]/);
     // The switch that renders CarPlay larger and shrinks it into the window is 「增强模式」 (1.5.2): "performance" read
     // as faster, and it costs speed for sharpness. Its stored flag keeps the old key, so a browser's choice survives.
     assert.match(i18n,/performanceMode: \['增强模式', 'Enhanced mode'\]/);
@@ -594,8 +596,10 @@ console.log('Compatible display: automatic below Chrome 120, neither low-latency
   assert.match(main,/if \(body\.restarting\) toast\(t\('locationReconnecting'\)\);/);
   assert.doesNotMatch(main,/statusTimer|locationTimer|locationNote|location-status/);
   assert.doesNotMatch(html,/id="location-status"/);
-  assert.match(i18n,/locationReconnecting: \['车辆定位已开启，正在重新连接 CarPlay', 'Car location on; reconnecting CarPlay'\]/);
-  assert.match(i18n,/applied: \['已保存，正在重新连接 CarPlay', 'Saved; reconnecting CarPlay'\]/);
+  assert.match(i18n,/locationReconnecting: \['车辆定位已开启，正在重新连接 CarPlay', 'Car location is on, reconnecting CarPlay'\]/);
+  assert.match(i18n,/applied: \['已保存，正在重新连接 CarPlay', 'Saved, reconnecting CarPlay'\]/);
+  // 2026-12-13: no semicolons in the English strings
+  assert.doesNotMatch(i18n.split('const messages = {')[1].split('} as const;')[0],/;[^\n]*'\]/);
   // a pick not applied yet survives the automatic fit's read 1.5 s after the panel opens; opening starts afresh
   assert.match(main,/if \(!keep \|\| el\('apply'\)\.hidden\) \{\n    el<HTMLSelectElement>\('fps'\)\.value = String\(display\.fps\);/);
   assert.match(main,/panel\.showModal\(\);\n  \}\n  void loadDisplay\(false\);/);

@@ -227,7 +227,7 @@ ssh root@100.96.0.1 "ls -l /opt/autoplay/identity/offline-mfi/"
 电脑浏览器打开 `http://100.96.0.1/`（OpenWrt 的网页后台，叫 LuCI），用 root 登录，进「服务 → AutoPlay」的「自定义域名」，在「DNS 服务商」里选一家：
 
 - **DuckDNS**：用户先在 duckdns.org 免费注册，添加一个子域名，再把子域名和页面上显示的 token 填进「DuckDNS 子域名」和「DuckDNS token」。国内 SIM 卡能不能顺利访问 DuckDNS 还没有验证过，不行就换 DNSPod。
-- **腾讯云（DNSPod）**：「自己的域名（DNSPod）」填完整域名，例如 `car.example.com`。在 DNSPod 控制台的「安全设置 → API Token」创建一个 Token，把 ID 和 Token 填进「DNSPod API ID」和「DNSPod API Token」。这个 Token 能改整个账号的解析记录，只填在自己的盒子上。再在 DNSPod 控制台给这个域名加一条 A 记录，指向 `100.96.0.2`。
+- **腾讯云（DNSPod）**：「自定义域名」页的「域名（DNSPod）」填完整域名，例如 `car.example.com`。在 DNSPod 控制台的「安全设置 → API Token」创建一个 Token，把 ID 和 Token 填进「DNSPod API ID」和「DNSPod API Token」。这个 Token 能改整个账号的解析记录，只填在自己的盒子上。再在 DNSPod 控制台给这个域名加一条 A 记录，指向 `100.96.0.2`。
 
 token 一类的值由用户自己在网页里填，不要发到对话里。填好后点「保存并应用」，CarPlay 会短暂中断。几分钟后，同一页的「证书」应该显示「证书已装好」；一直是「正在申请证书」时，看「出问题时」。
 
