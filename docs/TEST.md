@@ -123,6 +123,8 @@ sh -n openwrt/autoplay/files/autoplay.init && sh -n box/scripts/build-bundle.sh
 
 12. 升级和诊断记录（1.7.2）：在「AutoPlay 设置 → 更新」升级后下载诊断记录，应有一串 `"event":"update"`，从 `checking` 到 `done`（下载进度不逐秒记）；`state/update-apk.log` 里是这次每一步 apk 的完整输出。没装上时页面写「安装软件包时出错，已退回 …」或「新版本未能正常启动，已退回 …」，最后一行 `update` 带 `detail`（apk 的退出码和 ERROR 行，或运行检查最后看到缺什么）。开机后时钟被校正时有一行 `"event":"clock"`，`moved` 是拨动的秒数；`wireless bootstrap` 那行的地址只留末两字节、`wifi=-`；每次接收端启动不再多出一行 `CarPlay session ended`；`tcp` 一栏是 `{"n": …}` 而不是 `"no ss"`。
 
+13. 界面（1.8.0）：按 `docs/UI-1.8.0.md` 第七节在车上看。辐条式活动指示器的样子，日间的灰字、绿字和尖角在阳光下是否清楚，面板从下往上出现、兼容性检测从右边推入是否顺，实心字形和等待画面的应用图标是否清楚，「画质与兼容」「连接与兼容性」的分组标题是否一看就知道能点开，连不上盒子时「重新载入」能否把页面带回来。再打开探测页，把「已装的西文字体」「已装的中文字体」和 `prefers-contrast` 三行记进 `docs/TESLA.md` 第 7 节。
+
 技术路径 §八的问题：
 
 - iPhone 加入 F50 热点后，会不会走 F50 的 SIM 卡上网（流量费 + 挤占带宽）。

@@ -1,4 +1,4 @@
-# AutoPlay 1.8.0（暂定）界面审查：对照苹果 2026 年的设计原则，逐屏逐元素
+# AutoPlay 1.8.0 界面审查：对照苹果 2026 年的设计原则，逐屏逐元素
 
 日期：2026 年 12 月 13 日。审查对象是 1.7.2（2026 年 12 月 6 日发布），承接 `docs/UI-1.6.0.md` 记录的几轮界面审查。
 
@@ -31,7 +31,7 @@
 
 | 项目 | 结果 |
 |---|---|
-| 盒子侧 `box/tests/onecloud` | 334 个通过（改后 335 个，新增 1 个，另有 1 个扩充。提议改完后仍是 335 个，「提示在每个分类的顶部」一项换成「每条提示在所属的分类」） |
+| 盒子侧 `box/tests/onecloud` | 334 个通过（改后 335 个，新增 1 个，另有 1 个扩充。提议改完后仍是 335 个，「提示在每个分类的顶部」一项换成「每条提示在所属的分类」。发布前加了标题栏按钮宽度的 1 个，共 336 个） |
 | OpenWrt 安装脚本和 LuCI `openwrt/tests` | 9 个通过 |
 | F50 工具 `tools/f50` | 12 个通过 |
 | 投屏页 `npm test`（五个脚本）和 `tsc` | 通过 |
@@ -212,6 +212,8 @@ LuCI 是 OpenWrt 自己的界面，前几轮没有审查。本轮只改名称和
 9. 展开的手机行里，「删除此 iPhone…」与手机名对齐（提议 15）。
 10. 「未取得盒子的访问许可」改为「无法连接盒子」（提议 16）。
 
+发布前另改了 1 处。手机直接打开盒子网页时，标题栏右边的「CarPlay 画面」盖住了标题里的「设置」，390 宽的手机上重叠 52 像素。按钮的最小宽度原是圆形按钮的宽度，它所在的一栏因此被挤窄。现在写字的按钮最窄也容得下它的字，标题让位，屏幕再窄时省略末尾的字，与 iOS 导航栏的标题一样。1.7.2 已经如此，审查时的截图都从 CarPlay 页面进入，看到的是左边的 ‹，所以没有拍到。
+
 两轮改动涉及的文件：
 
 | 文件 | 改动 |
@@ -279,7 +281,7 @@ LuCI 是 OpenWrt 自己的界面，前几轮没有审查。本轮只改名称和
 ## 八、怎么复现
 
 ```sh
-cd box && python3 -m unittest discover -s tests/onecloud      # 盒子侧 335 个
+cd box && python3 -m unittest discover -s tests/onecloud      # 盒子侧 336 个
 cd receiver/web && npm run build:offline && npm test          # 投屏页
 python3 ../../box/tools/render_settings_states.py out/box-states
 BOX_STATES=out/box-states node scripts/ui-shots.mjs out/ui-shots   # 投屏页、盒子网页、twins

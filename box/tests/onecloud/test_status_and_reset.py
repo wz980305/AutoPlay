@@ -659,6 +659,17 @@ console.log(JSON.stringify({before, after: attrs['data-theme'], from: attrs['dat
         self.assertIn("--bg:#000;--cell:#1C1C1E", ui.DARK, "the CarPlay page's own colours")
         self.assertIn('<meta name=color-scheme content="light dark">', head)
 
+    def test_a_worded_bar_button_is_never_narrower_than_its_words(self):
+        """2026-12-13: on a 390 pt phone that opened this page by itself, 「CarPlay 画面」 covered 「设置」 in the title.
+        Its least width was the round button's (--hit), so its grid column shrank under it; with the words as the least
+        width the column holds the button and the title gives way (off the centre, then cut short)."""
+        import settings_ui as ui
+        self.assertIn(".done:not(.icon){min-width:max-content}", ui.CSS)
+        self.assertIn("header>div{display:grid;grid-template-columns:1fr auto 1fr;", ui.CSS)
+        self.assertRegex(ui.CSS, r"h1\{[^}]*min-width:0;[^}]*overflow:hidden;text-overflow:ellipsis;white-space:nowrap")
+        html = self.page.render("")
+        self.assertIn('<a class="done out fwd" href=', html)
+
     def test_the_panel_and_this_page_share_their_colours(self):
         """The CarPlay page's own screens (the settings panel, the waiting screen) and the box page are twins: the same
         value for every colour they both name, by day and by night. The two style sheets live apart (TypeScript bundle, Python string), so this holds
