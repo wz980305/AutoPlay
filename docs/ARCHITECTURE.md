@@ -56,9 +56,9 @@ procd
 
 ```
 iPhone 编码 H.264 ─TCP─▶ JVM airplay-screen 线程：读 128B 头 + 包体 → ChaCha20-Poly1305 解密 → 长度前缀改 Annex B
-   → Wire.videoFrame（11B 头 + NALU）→ 每个页面一个队列（LagGate：落后 >~300ms 就丢帧，等关键帧）
+   → Wire.videoFrame（11B 头，含盒子发出的时刻 + NALU）→ 每个页面一个队列（LagGate：落后 >~300ms 就丢帧，等关键帧）
    → Ktor WebSocket 二进制帧 → Netty TLS → wlan0 ─▶ 浏览器 ws.ts → protocol.ts 解包 → video.ts：VideoDecoder.decode
-   → VideoFrame → canvas 2d（alpha:false, desynchronized）→ 车机屏幕
+   → VideoFrame → canvas 2d（alpha:false, desynchronized，和窗口的设备像素一样大，2026-12-15）→ 车机屏幕
 触摸：pointer 事件 → 按画面归一化坐标 → WSS 文本 JSON → JVM → HID 报文 → ChaCha 加密 → iPhone 事件连接
 音频：接收端不声明任何音频格式（1.3.0 起固定，ADR-16），iPhone 不建立音频流，音乐、导航播报、通话、Siri
    全部直接走特斯拉蓝牙，WSS 上没有音频，页面没有 Web Audio（1.1.0–1.2.0 的 carplay 备选模式已删除）

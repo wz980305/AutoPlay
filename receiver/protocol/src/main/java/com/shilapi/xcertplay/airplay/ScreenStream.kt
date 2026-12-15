@@ -91,6 +91,8 @@ class ScreenStream(
                 if (bodySize > MAX_BODY) break
                 val body = readFully(sock, input, bodySize) ?: break
                 stats.received(HEADER_LEN + bodySize)
+                // The frame's time in the iPhone's clock: header bytes 8-15, little-endian 32.32 NTP (AirPlay mirroring).
+                if ((header[OPCODE_OFFSET].toInt() and 0xff) == OP_VIDEO_FRAME) stats.frameTime(readU64Le(header, 8))
                 onMessage(header, body)
                 stats.processed()
             }
@@ -261,3 +263,6 @@ private fun readU32Le(source: ByteArray, offset: Int): Int =
         ((source[offset + 1].toInt() and 0xff) shl 8) or
         ((source[offset + 2].toInt() and 0xff) shl 16) or
         ((source[offset + 3].toInt() and 0xff) shl 24)
+
+private fun readU64Le(source: ByteArray, offset: Int): Long =
+    (readU32Le(source, offset).toLong() and 0xffffffffL) or (readU32Le(source, offset + 4).toLong() shl 32)

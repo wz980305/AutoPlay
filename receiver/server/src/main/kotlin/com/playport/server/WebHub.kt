@@ -84,6 +84,8 @@ data class DisplayRequest(
     val defer: Boolean = false,
     /** Who asked, for the log: "manual", "shape", "quality", "codec" ... */
     val reason: String = "",
+    /** The window as wide as it is on the screen, in mm (2026-12-15): CarPlay is told this width (DisplayState.physicalWidthMm). */
+    val realWidthMm: Int? = null,
 )
 
 /** What became of a display request: an error, or applied now, or kept until the session ends ([DisplayRequest.defer]). */
@@ -138,6 +140,8 @@ internal class WsClient(
     @Volatile var wasPaused = false
     val videoSent = AtomicLong(0)
     val videoDropped = AtomicLong(0)
+    /** Picture frames were held back from this page since the last one it got (Wire.FLAG_AFTER_HOLD). */
+    @Volatile var heldBack = false
     val bytesSent = AtomicLong(0)
     /** The last touch report from this page had a finger down: lift it if the page vanishes or freezes. */
     @Volatile var touchDown = false
@@ -220,24 +224,29 @@ class WebHub(
     }
 
     fun broadcastVideoFrame(type: Int, keyframe: Boolean, naluBytes: ByteArray) {
-        val frame = Wire.videoFrame(type, keyframe, naluBytes)
+        val frame = Wire.videoFrame(type, keyframe, naluBytes, System.nanoTime() / 1000)
         for (client in clients) {
             if (!client.lag.open(System.nanoTime(), client.queuedBytes.get())) {
                 // The page is behind: no picture until it catches up, then a fresh keyframe (below).
                 client.imageReady.set(false)
                 client.videoDropped.incrementAndGet()
+                client.heldBack = true
                 continue
             }
             if (!keyframe && !client.imageReady.get()) {
                 // Every viewer starts decoding at a keyframe; drop deltas until one arrives.
                 maybeRequestKeyframe(client, type)
+                client.heldBack = true
                 continue
             }
-            if (client.offerVideo(Frame.Binary(true, frame), keyframe)) {
+            val out = if (client.heldBack) Wire.withFlag(frame, Wire.FLAG_AFTER_HOLD) else frame
+            if (client.offerVideo(Frame.Binary(true, out), keyframe)) {
                 client.videoSent.incrementAndGet()
-                client.bytesSent.addAndGet(frame.size.toLong())
+                client.bytesSent.addAndGet(out.size.toLong())
+                client.heldBack = false
             } else {
                 client.videoDropped.incrementAndGet()   // send queue full: this viewer cannot keep up
+                client.heldBack = true
             }
         }
     }
@@ -576,6 +585,9 @@ class WebHub(
             }) }
         })
         put("area", kotlinx.serialization.json.JsonPrimitive(display.area))
+        // The window's real width the box holds, and the width CarPlay is told (2026-12-15).
+        display.realWidthMm?.let { put("realWidthMm", kotlinx.serialization.json.JsonPrimitive(it)) }
+        put("widthMm", kotlinx.serialization.json.JsonPrimitive(display.physicalWidthMm()))
         // A change waiting for the session to end (DisplayState.pending): shown as "next connection" in the settings.
         put("pending", kotlinx.serialization.json.JsonPrimitive(display.pending != null))
         put("orientation", kotlinx.serialization.json.JsonPrimitive(display.orientation))

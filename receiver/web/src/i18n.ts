@@ -10,7 +10,7 @@ const messages = {
   locationReconnecting: ['车辆定位已开启，正在重新连接 CarPlay', 'Car location is on, reconnecting CarPlay'],
   locationFail: ['无法连接盒子，车辆定位未更改', 'Couldn’t reach the box, so car location is unchanged'],
   boxLink: ['AutoPlay 设置', 'AutoPlay settings'],
-  playerSettings: ['AutoPlay', 'AutoPlay'], performanceMode: ['增强模式', 'Enhanced mode'], language: ['语言', 'Language'],
+  playerSettings: ['AutoPlay', 'AutoPlay'], language: ['语言', 'Language'],
   waiting: ['等待 iPhone', 'Waiting for iPhone'],
   connecting: ['正在连接盒子', 'Connecting to box'], reconnecting: ['正在重新连接', 'Reconnecting'],
   reconnectingHint: ['无法连接盒子，请检查盒子电源和 AutoPlay 热点。', 'Can’t reach the box. Check its power and the AutoPlay hotspot.'],

@@ -411,6 +411,32 @@ def ping_targets(state: Path, networks=None):
     return targets
 
 
+def car_address(peers):
+    """The car's address on the box's Wi-Fi (2026-12-15): the station whose DHCP name is a Tesla's ("Tesla_Model_3"
+    on the drives of November and December 2026), or None."""
+    for peer in peers or []:
+        if str(peer.get("name") or "").lower().startswith("tesla") and peer.get("ip"):
+            return peer["ip"]
+    return None
+
+
+WIFI_COUNTERS = (("tx", "tx_packets"), ("tx_err", "tx_errors"), ("tx_drop", "tx_dropped"),
+                 ("rx", "rx_packets"), ("rx_err", "rx_errors"), ("rx_drop", "rx_dropped"))
+
+
+def wifi_counters(interface, root=Path("/sys/class/net")):
+    """The hotspot's own counters, cumulative since it came up (2026-12-15): frames sent and received, and those that
+    failed or were dropped. The F50's driver reports nothing per station, not even the signal (platform_openwrt
+    .neighbours), so this is what the box can say about its Wi-Fi: the rise between two samples. {} when unreadable."""
+    counters = {}
+    for key, name in WIFI_COUNTERS:
+        try:
+            counters[key] = int((root / interface / "statistics" / name).read_text())
+        except (OSError, ValueError):
+            continue
+    return counters
+
+
 STATION_EVERY = 2     # s between looks at the access point's station list
 LEAVE_LINES = 12      # the system log's lines about a phone that left, at most
 LEAVE_LINE_CHARS = 200
@@ -556,15 +582,32 @@ def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=
                     record.update(car)
                 record.update(platform.diagnostics())
                 record["net"] = net_counters()
+                interface = getattr(platform, "ap_interface", None)
+                if interface:
+                    # The hotspot itself (2026-12-15): what it sent and failed to send. Not `iw survey dump`: some
+                    # drivers hop channels to answer it, which would freeze the picture this record is to explain.
+                    wifi = wifi_counters(interface)
+                    if wifi:
+                        record["wifi"] = wifi
                 if state is not None:
                     # Car-hotspot round trips explain lag when the iPhone and the box share it.
                     targets = ping_targets(state)
+                    # And the car's (2026-12-15): a frozen picture is the iPhone's side or the car's; the page says
+                    # which (viewer stats "stallsPhone", "stallsLink"), the car's round trips and connections say why.
+                    car = car_address(record.get("peers"))
+                    if car:
+                        targets["car"] = car
                     record["ping"] = {name: ping_stats(address) for name, address in targets.items()}
                     if targets.get("phone"):
                         record["tcp"] = tcp_stats(targets["phone"])
                         for peer in record.get("peers") or []:
                             if peer.get("ip") == targets["phone"]:
                                 peer["is"] = "phone"
+                    if car:
+                        record["tcp_car"] = tcp_stats(car)
+                        for peer in record.get("peers") or []:
+                            if peer.get("ip") == car:
+                                peer["is"] = "car"
                 lines = keep(tail.read())
                 if lines:
                     record["log"] = lines

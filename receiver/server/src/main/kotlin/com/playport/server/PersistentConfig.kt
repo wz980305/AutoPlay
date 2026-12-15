@@ -17,6 +17,8 @@ data class DisplayPrefs(
     val hevc: Boolean = false,
     val areas: List<ViewArea> = emptyList(),
     val area: Int = 0,
+    /** The page's window as wide as it is on the screen, in mm (2026-12-15; DisplayState.realWidthMm). */
+    val realWidthMm: Int? = null,
 )
 
 /** Settings persisted between runs in `~/.playport/config.json`. */
@@ -54,6 +56,7 @@ data class PersistentConfig(
         hevc = display.hevc,
         displayAreas = display.areas,
         displayArea = display.area,
+        displayRealWidthMm = display.realWidthMm,
         wireless = wireless,
         wifiSsid = wifiSsid,
         wifiPassphrase = wifiPassphrase,
@@ -94,6 +97,7 @@ data class PersistentConfig(
                 hevc = display.hevc,
                 areas = display.areas,
                 area = display.area,
+                realWidthMm = display.realWidthMm,
             ),
             wireless = config.wireless,
             wifiSsid = config.wifiSsid,

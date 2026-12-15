@@ -45,6 +45,35 @@ class ViewAreaTest {
     }
 
     @Test
+    fun withTheWindowsRealWidthCarPlayDrawsAtItsOwnSize() {
+        // The Model 3's window, 773 CSS px: 205 mm as the page rounds it (2026-12-15). Standard is told that width,
+        // the others its steps (TESLA.md section 8).
+        assertEquals(listOf(164, 205, 246, 287), listOf(115, 100, 85, 75).map {
+            DisplayState(1184, 920, 60, it, realWidthMm = 205).physicalWidthMm() })
+        assertEquals("the full-width page: 332 mm, not 250", 332, DisplayState(1920, 1002, 60, 100, realWidthMm = 332).physicalWidthMm())
+        assertEquals("view areas keep the presets", 250,
+            DisplayState(1920, 1080, 30, 100, true, listOf(windowed, full), 0, realWidthMm = 205).physicalWidthMm())
+        assertEquals("a width no screen has is not taken", 250, DisplayState(1280, 720, 30, 100, realWidthMm = 5).physicalWidthMm())
+
+        val display = DisplayState(1184, 920, 60, 100)
+        assertFalse("a page that gives the width renegotiates once", display.sameStream(1184, 920, 60, 100, false, emptyList(), 205))
+        display.update(1184, 920, 60, 100, false, realWidthMm = 205)
+        assertTrue(display.sameStream(1184, 920, 60, 100, false, emptyList(), 205))
+        assertTrue("an older page leaves it as it is", display.sameStream(1184, 920, 60, 100, false, emptyList()))
+        assertEquals(DisplayPrefs(1184, 920, 60, 100, false, realWidthMm = 205), display.forNextStart())
+
+        val request = Json.decodeFromString(DisplayRequest.serializer(), """{"width":1184,"height":920,"realWidthMm":205}""")
+        assertEquals(205, request.realWidthMm)
+        assertNull("an older page sends none", Json.decodeFromString(DisplayRequest.serializer(), """{"width":1280,"height":720}""").realWidthMm)
+        val json = Json { encodeDefaults = true }
+        val prefs = DisplayPrefs(1184, 920, 60, 100, false, realWidthMm = 205)
+        assertEquals(prefs, json.decodeFromString(DisplayPrefs.serializer(), json.encodeToString(DisplayPrefs.serializer(), prefs)))
+        display.defer(DisplayRequest(1184, 920, 60, 85, defer = true, realWidthMm = 199))
+        assertTrue(display.applyPending())
+        assertEquals("a waiting change brings its width", 239, display.physicalWidthMm())
+    }
+
+    @Test
     fun theRequestAndTheSavedSettingsCarryTheAreas() {
         val request = Json.decodeFromString(DisplayRequest.serializer(),
             """{"width":1920,"height":1080,"fps":30,"uiScale":100,"hevc":true,"areas":[{"width":1280,"height":996},{"width":1920,"height":1080}],"area":1}""")

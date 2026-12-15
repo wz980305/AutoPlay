@@ -42,4 +42,22 @@ class StreamReceiveStatsTest {
         assertTrue(output.last().contains("packets=1 bytes=20 readMaxMs=0"))
         assertTrue(output.last().contains("seqForwardGaps=1"))
     }
+
+    @Test fun reportsTheSendersLargestFrameStep() {
+        val output = mutableListOf<String>()
+        val stats = StreamReceiveStats("video", output::add) { 0L }
+        fun ntp(seconds: Long, millis: Long) = (seconds shl 32) or (millis * (1L shl 32) / 1000)
+        stats.frameTime(ntp(100, 0))
+        stats.frameTime(ntp(100, 25))
+        stats.frameTime(ntp(100, 205))    // the iPhone made no frame for 180 ms
+        stats.frameTime(ntp(100, 100))    // a step back is ignored
+        stats.frameTime(0L)               // and so is no time at all
+        stats.frameTime(ntp(100, 230))
+        stats.flush(ended = true)
+        assertTrue(output.single(), output.single().endsWith("ended=true ptsMaxMs=180"))
+
+        val none = mutableListOf<String>()
+        StreamReceiveStats("video", none::add) { 0L }.apply { frameTime(0L); flush(ended = true) }
+        assertFalse("no times, no figure", none.single().contains("ptsMaxMs"))
+    }
 }

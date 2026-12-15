@@ -23,6 +23,8 @@ data class ServerConfig(
     /** View areas of the display (the page's window shapes) and the one CarPlay starts in. */
     val displayAreas: List<ViewArea> = emptyList(),
     val displayArea: Int = 0,
+    /** The page's window as wide as it is on the screen, in mm, as config.json kept it (DisplayState.realWidthMm). */
+    val displayRealWidthMm: Int? = null,
     val rightHandDrive: Boolean = false,
     val bindAddress: String? = null,
     val identityDir: Path,
