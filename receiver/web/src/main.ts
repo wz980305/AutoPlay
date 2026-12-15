@@ -760,18 +760,19 @@ function updateHud() {
     queue: video.decodeQueueSize, rttMs: lag.last,
     ...(painted && deviceBox ? { shown: { exact: shownExact, boxW: deviceBox.width, boxH: deviceBox.height } } : {}),
     ...(display?.widthMm ? { widthMm: display.widthMm } : {}),
+    freezes: video.freezesWithin(60_000, now),
     ...(locationFeed.enabled ? { location: { perSecond: hudFixes / seconds, kmh: lastFix?.speed === undefined ? null : lastFix.speed * 3.6,
       datum: `${DATUM_NAME[datumInUse()]}${datumSelect.value === 'auto' ? (language === 'zh' ? ' 自动' : ' auto') : ''}` } } : {}) },
     language === 'zh'));
   hudFrames = 0; hudBytes = 0; hudStart = now; hudFixes = 0;
 }
-/** One row a line; a row that needs a look is orange (debug-hud.ts). */
-function drawHud(lines: { text: string; warn?: boolean }[]) {
+/** One row a line; a figure that says how well things go is green, yellow or red (debug-hud.ts). */
+function drawHud(lines: { text: string; level?: string }[]) {
   hud.textContent = '';
   for (const line of lines) {
     const row = document.createElement('div');
     row.textContent = line.text;
-    if (line.warn) row.className = 'warn';
+    if (line.level) row.className = line.level;
     hud.append(row);
   }
 }

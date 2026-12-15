@@ -481,28 +481,46 @@ console.log('View areas: shapes learned once, switched without reconnecting.');
   const sample={width:1280,height:846,fps:29.6,hevc:false,videoKbps:2412,decodeMs:63.4,queue:1,rttMs:41.2};
   const text=lines=>lines.map(line=>line.text);
   // One fact a line, each with its name (2026-12-15, the owner's sample of another app's overlay): nothing joins two
-  // facts, so no middle dot, comma or dash can come back between them.
-  assert.deepEqual(hudLines(sample,true),[{text:'1280×846 H.264'},{text:'30 fps'},{text:'2.4 Mbps'},{text:'解码 63 ms',warn:true},{text:'队列 1'},{text:'往返 41 ms'}]);
-  assert.deepEqual(text(hudLines({...sample,width:0,hevc:null,rttMs:-1},false)),['No picture yet','Round trip none']);
-  assert.deepEqual(text(hudLines({...sample,width:0,rttMs:-1},true)),['尚无画面','往返 无']);
+  // facts, so no middle dot, comma or dash can come back between them. The figures that say how well things go are
+  // green, yellow or red, as in that sample; the others carry no colour.
+  assert.deepEqual(hudLines(sample,true),[{text:'1280×846 H.264'},{text:'30 fps'},{text:'2.4 Mbps'},{text:'解码 63 ms',level:'bad'},
+    {text:'队列 1',level:'good'},{text:'往返 41 ms',level:'good'}]);
+  assert.deepEqual(hudLines({...sample,width:0,hevc:null,rttMs:-1},false),[{text:'No picture yet'},{text:'Round trip none'}]);
+  assert.deepEqual(text(hudLines({...sample,width:0,rttMs:-1,freezes:2},true)),['尚无画面','往返 无'],'no picture: no freezes to count');
   // Whether the picture is pixel for pixel, and the width CarPlay was told, to be checked in the car.
-  assert.deepEqual(text(hudLines({...sample,width:1184,height:920,hevc:true,shown:{exact:true,boxW:1183,boxH:920},widthMm:205},true)).slice(0,3),['1184×920 H.265','点对点','屏宽 205 mm']);
-  assert.deepEqual(text(hudLines({...sample,width:1184,height:920,hevc:true,shown:{exact:true,boxW:1183,boxH:920},widthMm:205},false)).slice(0,3),['1184×920 H.265','Pixel for pixel','Width 205 mm']);
-  assert.deepEqual(hudLines({...sample,width:774,height:602,shown:{exact:false,boxW:1183,boxH:920}},true)[1],{text:'缩放到 1183×920',warn:true},'a scaled picture is not the window\'s own pixels');
+  const exact={...sample,width:1184,height:920,hevc:true,shown:{exact:true,boxW:1183,boxH:920},widthMm:205};
+  assert.deepEqual(hudLines(exact,true).slice(0,3),[{text:'1184×920 H.265'},{text:'点对点',level:'good'},{text:'屏宽 205 mm'}]);
+  assert.deepEqual(text(hudLines(exact,false)).slice(0,3),['1184×920 H.265','Pixel for pixel','Width 205 mm']);
+  assert.deepEqual(hudLines({...sample,width:774,height:602,shown:{exact:false,boxW:1183,boxH:920}},true)[1],{text:'缩放到 1183×920',level:'fair'},'a scaled picture is not the window\'s own pixels');
   assert.equal(hudLines({...sample,width:774,height:602,shown:{exact:false,boxW:1183,boxH:920}},false)[1].text,'Scaled to 1183×920');
-  // Orange only where the program already has a limit: decode over 40 ms (the page's "slow decoder"), 8 frames
-  // waiting (where it skips to a keyframe), a round trip of 150 ms (where the box stops calling a page prompt). The
-  // frame rate has none: a still screen brings one frame a second.
-  { const warned=s=>hudLines({...sample,...s},true).filter(line=>line.warn).map(line=>line.text);
-    assert.deepEqual(warned({decodeMs:1.3,fps:1,videoKbps:3}),[],'a healthy page, still screen: nothing orange');
-    assert.deepEqual(warned({decodeMs:40}),[]);assert.deepEqual(warned({decodeMs:40.6}),['解码 41 ms']);
-    assert.deepEqual(warned({decodeMs:1,queue:7}),[]);assert.deepEqual(warned({decodeMs:1,queue:8}),['队列 8']);
-    assert.deepEqual(warned({decodeMs:1,rttMs:149}),[]);assert.deepEqual(warned({decodeMs:1,rttMs:150}),['往返 150 ms']);
-    assert.deepEqual(warned({decodeMs:1,rttMs:-1}),[],'no round trip yet is not a late one'); }
+  // The limits are ones the program already acts on, or what the drive of 2026-12-13 showed (debug-hud.ts LIMITS), and
+  // the colour goes by the figure as shown.
+  { const of=(s,name)=>hudLines({...sample,...s},true).find(line=>line.text.startsWith(name));
+    assert.deepEqual([11.4,11.6,40.4,40.6].map(decodeMs=>of({decodeMs},'解码')),
+      [{text:'解码 11 ms',level:'good'},{text:'解码 12 ms',level:'fair'},{text:'解码 40 ms',level:'fair'},{text:'解码 41 ms',level:'bad'}]);
+    assert.deepEqual([0,2,3,7,8].map(queue=>of({queue},'队列').level),['good','good','fair','fair','bad']);
+    assert.deepEqual([8,49,50,149,150,400].map(rttMs=>of({rttMs},'往返').level),['good','good','fair','fair','bad','bad']);
+    assert.deepEqual(of({rttMs:-1},'往返'),{text:'往返 无'},'no round trip yet has no colour');
+    assert.deepEqual([0,1,2,3,9].map(freezes=>of({freezes},'一分钟内卡顿')),[{text:'一分钟内卡顿 0 次',level:'good'},{text:'一分钟内卡顿 1 次',level:'fair'},
+      {text:'一分钟内卡顿 2 次',level:'fair'},{text:'一分钟内卡顿 3 次',level:'bad'},{text:'一分钟内卡顿 9 次',level:'bad'}]);
+    assert.equal(hudLines({...sample,freezes:1},false).find(line=>line.text.startsWith('Freezes')).text,'Freezes in a minute 1');
+    assert.deepEqual(hudLines({...sample,decodeMs:1.3,fps:1,videoKbps:3,freezes:0},true).filter(line=>line.level&&line.level!=='good'),[],'a healthy page on a still screen: nothing yellow or red');
+    for (const plain of ['1280×846 H.264','1 fps','3 kbps']) assert.equal(hudLines({...sample,fps:1,videoKbps:3},true).find(line=>line.text===plain).level,undefined,plain); }
+  // The page counts the freezes of the last minute for the overlay (video.ts freezesWithin).
+  { let clock=0;const realNow=performance.now;Object.defineProperty(performance,'now',{value:()=>clock,configurable:true,writable:true});
+    const {VideoPlayer}=await load('video',s=>s.replace(/^import .*?;$/gm,''));
+    const player=new VideoPlayer({getContext(){return null;}},()=>{},()=>{},()=>{});
+    player.state={usesDescription:false,timestampUs:0,frameIntervalUs:16667,decoder:{decode(){},decodeQueueSize:0}};
+    const run=times=>{for(const t of times){clock=t;player.arrivals.clear();player.pushFrame({data:new Uint8Array([1]),keyframe:false});}};
+    run([1000,1020,1040,1400,1420,1440,1800,1820]);
+    assert.equal(player.freezesWithin(60_000,2000),2,'two freezes just now');
+    assert.equal(player.freezesWithin(60_000,61_500),1,'the first is over a minute old');
+    assert.equal(player.freezesWithin(60_000,70_000),0);
+    Object.defineProperty(performance,'now',{value:realNow,configurable:true,writable:true}); }
   // No middle dot joins phrases anywhere on this page (ADR-22 point 7: the owner reads them as machine-made). The
   // panel's texts lost them in 1.6.0; this overlay kept its own until 2026-12-15, so the page's sources are held whole.
-  for (const lines of [hudLines({...sample,shown:{exact:true,boxW:1,boxH:1},widthMm:205,location:{perSecond:1,kmh:43.4,datum:'GCJ-02 自动'}},true),
-                       hudLines({...sample,shown:{exact:false,boxW:1,boxH:1},rttMs:-1,location:{perSecond:1,kmh:null}},false)])
+  for (const lines of [hudLines({...sample,shown:{exact:true,boxW:1,boxH:1},widthMm:205,freezes:2,location:{perSecond:1,kmh:43.4,datum:'GCJ-02 自动'}},true),
+                       hudLines({...sample,shown:{exact:false,boxW:1,boxH:1},rttMs:-1,freezes:0,location:{perSecond:1,kmh:null}},false)])
     for (const line of lines) assert.doesNotMatch(line.text,/[·•∙‧・，,;；|]|–|—/,line.text);
   { const { readdirSync } = await import('node:fs');
     const sources=[...readdirSync(new URL('./src/',import.meta.url)).map(name=>`./src/${name}`),'./index.html'];
