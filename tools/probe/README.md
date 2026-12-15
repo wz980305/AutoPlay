@@ -27,6 +27,7 @@
 | userAgent / Chrome 大版本 / userAgentData | 浏览器身份 | 兼容显示模式按 `/Chrome\/(\d+)/` 自动判断；Tesla 跨 113 到 148，两头都不能写死（《特斯拉专属精简补充》§六）。<94 说明没有 WebCodecs |
 | screen 尺寸 / innerWidth × innerHeight / outerWidth | 屏幕与视口 | 决定向 iPhone 申请的流尺寸。Tesla 只有两种横屏形状：带边框约 773×601 CSS px、无边框约 1256×706 CSS px |
 | devicePixelRatio / visualViewport.scale | 缩放 | Tesla 2026.26 之后默认缩放提高且不可调，CSS 像素 ≠ 物理像素；字号和触控目标要按设备像素核对（《界面审查》§四） |
+| 窗口的设备像素（浏览器排版） | 浏览器把窗口排成多少个设备像素 | 投屏页按这个数出流，画面才一个像素对一个像素（`docs/TESLA.md` 第 8 节）。括号里按缩放比算出来的数只是乘积取整，773 乘 1.53 是 1182.7 |
 | isSecureContext / 页面协议 | 安全上下文 | **决定行**：false 时 WebCodecs、getUserMedia、Wake Lock 全部不可用，只能走 B/C 档 |
 | prefers-color-scheme（实时） | 车机的深浅色 | 这是《特斯拉专属精简补充》§四列的缺口之一：一趟车就能补上 |
 | prefers-reduced-motion、language、hardwareConcurrency、orientation、visibilityState、pointer/hover | 杂项 | 排版与调试参考 |

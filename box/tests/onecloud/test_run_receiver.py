@@ -86,6 +86,42 @@ class AccessFileTests(unittest.TestCase):
         self.assertEqual(keep({"carLocationDatum": "auto", "carLocationDatumPicked": True})["carLocationDatum"], "auto")
         self.assertIn("**kept_location(saved),", HERE.read_text())
 
+    def test_the_windows_width_survives_the_rebuilt_config_beside_the_display(self):
+        # 2026-12-15: CarPlay is told the window's real width, which the receiver saves at the top of config.json.
+        keep = run_receiver.kept_window
+        self.assertEqual(keep({"windowWidthMm": 205}), {"windowWidthMm": 205})
+        self.assertEqual(keep({}), {})
+        self.assertEqual(keep({"windowWidthMm": None}), {}, "what the receiver writes before a page has given one")
+        for bad in (5, 9000, "205", 205.0, True):
+            self.assertEqual(keep({"windowWidthMm": bad}), {}, bad)
+
+    def test_the_config_for_a_start_is_the_boxs_settings_and_what_the_receiver_saved(self):
+        build = run_receiver.receiver_config
+        # A first start: nothing saved.
+        fresh = build({}, "AutoPlay", "secret-pass", 149, "wpa2", True, 18443)
+        self.assertEqual(fresh["display"], {"width": 1280, "height": 720, "fps": 30, "uiScale": 100, "hevc": False})
+        self.assertEqual([fresh["httpPort"], fresh["wireless"], fresh["wifiSsid"], fresh["wifiChannel"], fresh["wifiSecurity"]],
+                         [18443, True, "AutoPlay", 149, "wpa2"])
+        self.assertNotIn("windowWidthMm", fresh)
+        # What this release's receiver saves (2026-12-15): the display as every release knows it, the window's width
+        # beside it. Both are carried over; the display is not touched.
+        display = {"width": 1184, "height": 920, "fps": 60, "uiScale": 100, "hevc": True, "areas": [], "area": 0}
+        saved = {"httpPort": 18443, "display": dict(display), "windowWidthMm": 205, "carLocation": True,
+                 "carLocationDatum": "gcj02", "wifiSsid": "old", "aLaterReceiversSetting": 3}
+        config = build(saved, "AutoPlay", "secret-pass", 149, "wpa2", True)
+        self.assertEqual(config["display"], display)
+        self.assertEqual(config["windowWidthMm"], 205)
+        self.assertEqual([config["carLocation"], config["wifiSsid"]], [True, "AutoPlay"])
+        # The top is built from the keys this script knows: what a newer receiver left there does not reach an older
+        # receiver after an update is rolled back. (1.8.0's script did the same, which is why the window's width is
+        # at the top: its receiver read the file strictly, and "display" reaches it whole.)
+        self.assertNotIn("aLaterReceiversSetting", config)
+        self.assertEqual(sorted(config), sorted([
+            "deviceName", "model", "manufacturer", "airPlayPort", "httpPort", "display", "wireless", "wifiSsid",
+            "wifiPassphrase", "wifiChannel", "wifiSecurity", "bluetoothDeviceAddress", "mdns", "carLocation",
+            "carLocationDatum", "carLocationDatumPicked", "windowWidthMm"]))
+        self.assertIs(build(saved, "x", "y", 36, "wpa2", False)["wireless"], False)
+
     def test_the_jvm_still_gets_the_bluetooth_flags_for_older_receivers(self):
         # 1.3.0: the receiver always offers no audio, but a receiver built before 1.3.0 defaults to page audio (and
         # 1.0.0's to calls on the page), which the 1.3.0 page cannot play: in Tesla mode the launcher keeps passing

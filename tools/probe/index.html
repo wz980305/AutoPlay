@@ -128,7 +128,7 @@
 <header>
   <div>
     <h1 data-i18n="title">AutoPlay 车机浏览器探测</h1>
-    <div class="sub" data-i18n="subtitle">阶段 0 · 不连接 iPhone，只看浏览器能做什么</div>
+    <div class="sub" data-i18n="subtitle">阶段 0 不连接 iPhone，只看浏览器能做什么</div>
   </div>
   <div class="bar">
     <button id="langBtn">English</button>
@@ -199,7 +199,7 @@ http://captive.apple.com/hotspot-detect.html</textarea>
   var STR = {
     zh: {
       title: 'AutoPlay 车机浏览器探测',
-      subtitle: '阶段 0 · 不连接 iPhone，只看浏览器能做什么',
+      subtitle: '阶段 0 不连接 iPhone，只看浏览器能做什么',
       rerun: '重新检测',
       secEnv: '环境',
       secMedia: '媒体能力（决定画面链路）',
@@ -232,6 +232,7 @@ http://captive.apple.com/hotspot-detect.html</textarea>
       // row labels
       r_ua: 'userAgent', r_chrome: 'Chrome 大版本', r_brands: 'userAgentData', r_screen: 'screen 尺寸',
       r_inner: 'innerWidth × innerHeight', r_outer: 'outerWidth × outerHeight', r_dpr: 'devicePixelRatio',
+      r_box: '窗口的设备像素（浏览器排版）',
       r_vv: 'visualViewport.scale / 尺寸', r_secure: 'isSecureContext', r_proto: '页面协议与地址',
       r_scheme: 'prefers-color-scheme（实时）', r_motion: 'prefers-reduced-motion', r_lang: 'navigator.language',
       r_contrast: 'prefers-contrast', r_fontsLatin: '已装的西文字体', r_fontsCjk: '已装的中文字体',
@@ -264,7 +265,7 @@ http://captive.apple.com/hotspot-detect.html</textarea>
     },
     en: {
       title: 'AutoPlay car-browser probe',
-      subtitle: 'Stage 0 · no iPhone needed, only what the browser can do',
+      subtitle: 'Stage 0 needs no iPhone and only looks at what the browser can do',
       rerun: 'Re-run',
       secEnv: 'Environment',
       secMedia: 'Media capabilities (decide the display path)',
@@ -296,6 +297,7 @@ http://captive.apple.com/hotspot-detect.html</textarea>
       notTapped: 'not tapped yet',
       r_ua: 'userAgent', r_chrome: 'Chrome major', r_brands: 'userAgentData', r_screen: 'screen size',
       r_inner: 'innerWidth × innerHeight', r_outer: 'outerWidth × outerHeight', r_dpr: 'devicePixelRatio',
+      r_box: 'window in device pixels (as laid out)',
       r_vv: 'visualViewport.scale / size', r_secure: 'isSecureContext', r_proto: 'page protocol and address',
       r_scheme: 'prefers-color-scheme (live)', r_motion: 'prefers-reduced-motion', r_lang: 'navigator.language',
       r_contrast: 'prefers-contrast', r_fontsLatin: 'Latin fonts installed', r_fontsCjk: 'Chinese fonts installed',
@@ -334,6 +336,8 @@ http://captive.apple.com/hotspot-detect.html</textarea>
     else if (navigator.language && navigator.language.indexOf('zh') !== 0) lang = 'en';
   } catch (e) { /* storage may be blocked */ }
   function t(key) { var d = STR[lang] || STR.zh; return d[key] !== undefined ? d[key] : (STR.zh[key] !== undefined ? STR.zh[key] : key); }
+  // Between two facts of one result: a comma, not a middle dot (docs/DECISIONS.md ADR-22 point 7).
+  function comma() { return lang === 'zh' ? '，' : ', '; }
 
   // ---------- results store ----------
   // results[section][key] = { value, status, note }
@@ -445,6 +449,18 @@ http://captive.apple.com/hotspot-detect.html</textarea>
       var dpr = window.devicePixelRatio;
       set('env', 'dpr', String(dpr) + '  (' + Math.round(window.innerWidth * dpr) + ' × ' + Math.round(window.innerHeight * dpr) + ' device px)', 'info', 'n_dpr');
     } catch (e) { set('env', 'dpr', errName(e), 'na'); }
+    // The window in device pixels as the browser lays it out (2026-12-15): the CarPlay page makes its stream this
+    // size, and the figure in brackets above is only the product, rounded (773 x 1.53 is 1182.7).
+    try {
+      set('env', 'box', t('na'), 'na');
+      var whole = document.createElement('div');
+      whole.style.cssText = 'position:fixed;top:0;right:0;bottom:0;left:0;visibility:hidden;pointer-events:none';
+      document.body.appendChild(whole);
+      new ResizeObserver(function (entries) {
+        var size = entries[0].devicePixelContentBoxSize && entries[0].devicePixelContentBoxSize[0];
+        if (size) set('env', 'box', size.inlineSize + ' × ' + size.blockSize, 'info');
+      }).observe(whole, { box: 'device-pixel-content-box' });
+    } catch (e) { set('env', 'box', errName(e), 'na'); }
     try {
       if (window.visualViewport) {
         var vv = window.visualViewport;
@@ -820,12 +836,12 @@ http://captive.apple.com/hotspot-detect.html</textarea>
         withTimeout(fetch(url, opts), 4500).then(function (r) {
           clearTimeout(timer);
           var ms = Math.round(performance.now() - t0);
-          set('fetch', key, (r.type === 'opaque' ? t('n_fetch_opaque') : r.type + ' ' + r.status) + ' · ' + ms + ' ms', 'ok');
+          set('fetch', key, (r.type === 'opaque' ? t('n_fetch_opaque') : r.type + ' ' + r.status) + comma() + ms + ' ms', 'ok');
         }, function (e) {
           clearTimeout(timer);
           var ms = Math.round(performance.now() - t0);
           var aborted = e && (e.name === 'AbortError' || /timeout/.test(e.message || ''));
-          set('fetch', key, (aborted ? t('timeout') : errName(e)) + ' · ' + ms + ' ms', aborted ? 'warn' : 'bad', aborted ? '' : 'n_fetch_blocked');
+          set('fetch', key, (aborted ? t('timeout') : errName(e)) + comma() + ms + ' ms', aborted ? 'warn' : 'bad', aborted ? '' : 'n_fetch_blocked');
         });
       } catch (e) { set('fetch', key, errName(e), 'bad'); }
     });

@@ -7,6 +7,13 @@ import java.nio.file.attribute.PosixFilePermission
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
+/**
+ * The `display` object of config.json. No key may be added here (review 2026-12-15): the receivers up to 1.8.0 read
+ * config.json strictly, and the box's launcher hands `display` on whole at every start, so after an update that is
+ * rolled back, one key they do not know left the old receiver with its built-in defaults (page on port 8080, no
+ * wireless handoff: no CarPlay). New display settings go to the top of [PersistentConfig], which the old launcher
+ * drops ([PersistentConfig.windowWidthMm]); RollbackConfigTest holds the keys.
+ */
 @Serializable
 data class DisplayPrefs(
     val width: Int = 1280,
@@ -17,8 +24,6 @@ data class DisplayPrefs(
     val hevc: Boolean = false,
     val areas: List<ViewArea> = emptyList(),
     val area: Int = 0,
-    /** The page's window as wide as it is on the screen, in mm (2026-12-15; DisplayState.realWidthMm). */
-    val realWidthMm: Int? = null,
 )
 
 /** Settings persisted between runs in `~/.playport/config.json`. */
@@ -41,6 +46,9 @@ data class PersistentConfig(
     val carLocation: Boolean = false,
     val carLocationDatum: String = "auto",
     val carLocationDatumPicked: Boolean = false,
+    /** The page's window as wide as it is on the screen, in mm (2026-12-15; DisplayState.realWidthMm). At the top, not
+     *  in [display]: see [DisplayPrefs]. The box's launcher (run-receiver.py) carries it over at each start. */
+    val windowWidthMm: Int? = null,
 ) {
     /** Server defaults from this file (CLI flags are applied on top and override). */
     fun toServerDefaults(identityDir: Path, stateDir: Path): ServerConfig = ServerConfig(
@@ -56,7 +64,7 @@ data class PersistentConfig(
         hevc = display.hevc,
         displayAreas = display.areas,
         displayArea = display.area,
-        displayRealWidthMm = display.realWidthMm,
+        displayRealWidthMm = windowWidthMm,
         wireless = wireless,
         wifiSsid = wifiSsid,
         wifiPassphrase = wifiPassphrase,
@@ -97,8 +105,8 @@ data class PersistentConfig(
                 hevc = display.hevc,
                 areas = display.areas,
                 area = display.area,
-                realWidthMm = display.realWidthMm,
             ),
+            windowWidthMm = display.realWidthMm,
             wireless = config.wireless,
             wifiSsid = config.wifiSsid,
             wifiPassphrase = config.wifiPassphrase,
@@ -121,7 +129,9 @@ data class PersistentConfig(
 /** Reads and writes [PersistentConfig] under the state directory. */
 class ConfigStore(private val stateDir: Path) {
     private val file: Path get() = stateDir.resolve(FILE_NAME)
-    private val json = Json { prettyPrint = true; encodeDefaults = true }
+    // ignoreUnknownKeys (2026-12-15): a config.json left by a newer receiver (an update rolled back) is read for what
+    // this one knows. Read strictly, as up to 1.8.0, one new key discarded the whole file.
+    private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = true }
 
     fun load(): PersistentConfig? {
         if (!Files.isRegularFile(file)) return null

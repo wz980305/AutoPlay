@@ -85,7 +85,7 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
 | `starting` | `sessionActive:true`、首帧前 | "iPhone 已连接，正在接收画面…" | — |
 | `renegotiating` | 显示设置变更 / 自动适配 | 上一帧调暗 + "正在按新窗口重新连接 CarPlay（约 5 秒）" | — |
 | `live` | 首帧解码 | 画面；非全屏时一条细状态栏（状态点、夜间标记） | CarPlay |
-| `recovering` | 链路断开（`reset(hold)` / `wake`） | 保留画面 + 40% 遮罩 + 居中常驻"连接中断 · 正在重连 · 触控已暂停"，无超时 | 等待，8 秒后可刷新 |
+| `recovering` | 链路断开（`reset(hold)` / `wake`） | 保留画面 + 40% 遮罩 + 居中常驻「正在重新连接，触控已暂停」，无超时 | 等待，8 秒后可刷新 |
 | `paused-by-box` | LagGate 关闸 | 状态栏小标签"画面暂停（车机变慢）" | — |
 | `busy` | 另一个页面在用（需服务端新消息） | "另一块屏幕正在显示 CarPlay" + 接管 | 接管 |
 | `box-restarting` | 等盒子应答的轮询 | "盒子正在重启/更新，页面将自动刷新" + 已等待 | — |
@@ -142,7 +142,7 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
 | `/opt/autoplay/` | 程序（`supervisor_openwrt.py` 等、`playport/lib`、`playport/web/dist`）、`autoplay` 包解开的程序包；postinst 把 `/opt/dashplay/{state,identity}` 搬过来 | SD 卡根分区（只读根是长期目标） |
 | `/opt/autoplay-bluez/` | 私有 BlueZ 根（装机脚本的 `autoplay` 阶段安装；postinst 从旧路径迁移） | SD 卡 |
 | `/opt/autoplay/identity/offline-mfi/` | **用户自备**的 `identity.pk8` + `certificate.p7b`，不进仓库、不进镜像；出厂重置时要二次确认才删 | SD 卡，root 可读 |
-| `/opt/autoplay/state/` | 配对（`pairings.properties` + `.bak`）、蓝牙密钥、TLS 证书库、`config.json`、`phone-ios.properties`、AppCDS、升级日志和包缓存、时钟下限、`diag/`、日志镜像（5MB 尾部，每 60 秒）、`measure/`（测量服务） | SD 卡；每个写入都 fsync + rename |
+| `/opt/autoplay/state/` | 配对（`pairings.properties` + `.bak`）、蓝牙密钥、TLS 证书库、`config.json`（接收端保存、启动脚本每次启动重写。`display` 里只放 1.8.0 认识的键，新的设置放顶层，ADR-26 第 4 点）、`phone-ios.properties`、AppCDS、升级日志和包缓存、时钟下限、`diag/`、日志镜像（5MB 尾部，每 60 秒）、`measure/`（测量服务） | SD 卡；每个写入都 fsync + rename |
 | `/var/run/autoplay/` | `status.json`、`receiver.log`、日志环、`measure.csv`、`session` | tmpfs（`harden.sh` 单独挂 64MB） |
 | `/etc/config/autoplay` | 11 个 uci 键：`enabled, viewer_port, idle_release, dns_provider, duckdns_domain, duckdns_token, own_domain, dnspod_id, dnspod_token, update_check, update_mirror`（1.1.0–1.2.0 的 `audio_route_navigation` 升级时删除） | SD 卡 |
 | `/etc/autoplay/` | `harden.sh` 的配置、回退记录和戳记；`measure.conf` | SD 卡 |

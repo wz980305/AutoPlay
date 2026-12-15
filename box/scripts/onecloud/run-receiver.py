@@ -116,6 +116,33 @@ def kept_location(saved: dict) -> dict:
     return {"carLocation": saved.get("carLocation") is True, "carLocationDatum": datum,
             "carLocationDatumPicked": picked or datum == "gcj02"}
 
+
+def kept_window(saved: dict) -> dict:
+    """The page's window as wide as it is on the car's screen, in mm (2026-12-15), which only the receiver writes:
+    CarPlay is told this width, so the iPhone that connects before the page is open gets the right one. It is kept
+    beside "display", never in it: the receivers up to 1.8.0 read config.json strictly, and this script hands "display"
+    on whole, so a key added there would leave a receiver that an update was rolled back to with its built-in defaults
+    (no CarPlay). A key at the top is dropped by the older script, which builds the top from the keys it knows."""
+    width = saved.get("windowWidthMm")
+    return {"windowWidthMm": width} if type(width) is int and 40 <= width <= 2000 else {}
+
+
+def receiver_config(saved: dict, ssid, password, channel, security, wireless, viewer_port=0) -> dict:
+    """config.json for this start: the box's own settings, and from the file the receiver saved last (`saved`) what
+    only the receiver writes - the display, the car-location switch, the window's width. The top is built from the
+    keys this script knows, so a key a newer receiver left there is dropped; "display" is handed on whole."""
+    return {
+        "deviceName": "AutoPlay", "model": "AutoPlay", "manufacturer": "AutoPlay",
+        "airPlayPort": 7000, "httpPort": viewer_port or saved.get("httpPort", 18443),
+        "display": saved.get("display", {"width": 1280, "height": 720, "fps": 30, "uiScale": 100, "hevc": False}),
+        "wireless": wireless, "wifiSsid": ssid, "wifiPassphrase": password,
+        "wifiChannel": channel, "wifiSecurity": security,
+        "bluetoothDeviceAddress": None, "mdns": "jmdns",
+        **kept_location(saved),
+        **kept_window(saved),
+    }
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
@@ -163,15 +190,7 @@ def main():
     ssid = hotspot["ssid"]
     password = "" if args.security == "open" else hotspot["passphrase"]
     viewer = args.viewer_port if 1024 <= args.viewer_port <= 65535 else 0
-    config = {
-        "deviceName": "AutoPlay", "model": "AutoPlay", "manufacturer": "AutoPlay",
-        "airPlayPort": 7000, "httpPort": viewer or saved.get("httpPort", 18443),
-        "display": saved.get("display", {"width": 1280, "height": 720, "fps": 30, "uiScale": 100, "hevc": False}),
-        "wireless": not args.no_wireless, "wifiSsid": ssid, "wifiPassphrase": password,
-        "wifiChannel": args.channel, "wifiSecurity": args.security,
-        "bluetoothDeviceAddress": None, "mdns": "jmdns",
-        **kept_location(saved),
-    }
+    config = receiver_config(saved, ssid, password, args.channel, args.security, not args.no_wireless, viewer)
     durable_write(config_path, json.dumps(config, indent=2) + "\n")
     assert json.loads(config_path.read_text()) == config
     token_path = state / "browser-token"

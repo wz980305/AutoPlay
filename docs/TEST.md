@@ -48,6 +48,15 @@ CHROME=/path/to/chromium node scripts/ui-shots.mjs out/ui-shots [viewer|box|twin
 
 需要 `playwright-core` 和一个 Chromium；全部本地 mock，不碰盒子和手机。每个形状打印标签/说明字号、行高和有无横向溢出。
 
+### 画面一个像素对一个像素（2026-12-15，`docs/TESLA.md` 第 8、9 节）
+
+```sh
+cd receiver/web && npm run build:offline
+CHROME=/path/to/chromium node scripts/check-pixels.mjs [out-dir]              # 约 1 分钟，给了 out-dir 就留下每个窗口的截图
+```
+
+构建出来的页面在真的 Chromium 里跑，窗口按 `--force-device-scale-factor` 缩放（Playwright 自己的 `deviceScaleFactor` 给不出真实的设备像素数）。盒子的 HTTP 和 WebSocket 是假的，解码器换成画一个像素宽黑白竖线的假解码器，截图按设备像素读回来数有多少列和画的一样。核对的内容：特斯拉的窗口（773×601，1.53 倍，1183×920 个设备像素）里 1.8.0 的流被拉伸，页面要 1184×920 和 205 毫米并且只要一次，换流后 1183 列都和画的一样。触摸落在手指下面的那个流像素。iPhone 停 330 毫秒和链路扣住 330 毫秒各记在自己一边。第一次连接（解码还没证明够快）出 774×602 并缩放。另外 6 个窗口（1 倍到 2 倍）能对上的都对上，全宽窗口仍缩放。
+
 五个检查脚本（`check`、`check-car`、`check-browser`、`check-runtime`，0.1.1 起；`check-location`，1.4.0；`check-audio` 随页面音频于 1.3.0 删除）用 `typescript` 即时编译被测模块，在 Node 里模拟 DOM 表面：输入控制器（含 30ms 最短按压、补发抬起、抬起前补发最后位置（1.4.1）、绝不聚焦画布）、向盒子请求的期限（1.4.1，`ask-box.ts`）、车载模式和特斯拉默认值、状态提示（`status.ts`）、页内选项表、浏览器检测、车辆定位（特斯拉浏览器的占位精度与常数时间戳、GCJ-02 与特斯拉自己的换算对照、一次只读一个位置、页面隐藏时不读）。`check-flac.mjs` 随有线代码删除。这三步在 0.1.0 合并时都通过。
 
 ### 接收端
@@ -125,9 +134,11 @@ sh -n openwrt/autoplay/files/autoplay.init && sh -n box/scripts/build-bundle.sh
 
 13. 界面（1.8.0）：按 `docs/UI-1.8.0.md` 第七节在车上看。辐条式活动指示器的样子，日间的灰字、绿字和尖角在阳光下是否清楚，面板从下往上出现、兼容性检测从右边推入是否顺，实心字形和等待画面的应用图标是否清楚，「画质与兼容」「连接与兼容性」的分组标题是否一看就知道能点开，连不上盒子时「重新载入」能否把页面带回来。再打开探测页，把「已装的西文字体」「已装的中文字体」和 `prefers-contrast` 三行记进 `docs/TESLA.md` 第 7 节。
 
-14. 大小和清晰度（2026-12-15，ADR-26，`docs/TESLA.md` 第 8 节）：更新后第一次打开投屏页，CarPlay 应重新连接一次，诊断记录里有 `display changed to 1184x920`，同一行 `widthMm=205 (window 205 mm)`，之后 `viewer stats` 里是 `width=1184`。用尺子量主屏幕上一个 App 图标的宽度，「CarPlay 内容大小」四档各量一次，大、小、更小应约是标准的 1.25、0.83、0.71 倍。列表里的小字和地图上的路名应比 1.8.0 清楚，屏幕中间和两边一样清楚。点窗口右边缘和下边缘的按钮，位置要对。
+14. 大小和清晰度（2026-12-15，ADR-26，`docs/TESLA.md` 第 8 节）：更新后第一次打开投屏页，CarPlay 应重新连接一次，诊断记录里有 `display changed to 1184x920`，同一行 `widthMm=205 (window 205 mm)`，之后 `viewer stats` 里是 `width=1184`，同一行 `boxW=1183 boxH=920 exact=1`（`boxW` 是别的数时以它为准，流应是它向上取的偶数）。打开「显示调试信息」，头三行应是「1184×920 H.265」「点对点」「屏宽 205 mm」，没有橙色的行。用尺子量主屏幕上一个 App 图标的宽度，「CarPlay 内容大小」四档各量一次，大、小、更小应约是标准的 1.25、0.83、0.71 倍。列表里的小字和地图上的路名应比 1.8.0 清楚，屏幕中间和两边一样清楚。点窗口右边缘和下边缘的按钮，位置要对。
 
-15. 卡顿记在哪一边（2026-12-15，`docs/TESLA.md` 第 9 节）：开 1 小时以上再下载诊断记录。`viewer stats` 里有卡顿的行应带 `stallsPhone` 或 `stallsLink`，每行都有 `linkMaxMs`。画面一直在动时，`Receive: video` 行的 `ptsMaxMs` 应和同一行的 `readMaxMs` 差不多大（几十到一两百毫秒），总是差得很远，说明包头第 8 到 15 字节不是 iPhone 的时间，这一项作废。采样里应有 `ping.car`、`tcp_car`、`wifi`，`peers` 里车机带 `"is":"car"`。
+15. 卡顿记在哪一边（2026-12-15，`docs/TESLA.md` 第 9 节）：开 1 小时以上再下载诊断记录。`viewer stats` 里有卡顿的行应带 `stallsPhone` 或 `stallsLink`，每行都有 `linkMaxMs`。画面一直在动时，`Receive: video` 行的 `ptsMaxMs` 应和同一行的 `readMaxMs` 差不多大（几十到一两百毫秒），总是差得很远，说明包头第 8 到 15 字节不是 iPhone 的时间，这一项作废。`Receive: video` 行有卡顿时带 `stalls`、`srcStalls`、`upStalls`。采样里应有 `ping.car`、`tcp_car`、`wifi`，`peers` 里车机带 `"is":"car"`。
+
+16. 退回（2026-12-15，ADR-26 第 4 点）：没有在盒子上试过。升级到这一版、在车里打开过投屏页之后，若要退回 1.8.0（在线升级自己退回，或者手动装回），退回后 CarPlay 应照常连接，`state/receiver/config.json` 的 `display` 里没有 `realWidthMm`，顶层没有 `windowWidthMm`。
 
 技术路径 §八的问题：
 
@@ -138,5 +149,7 @@ sh -n openwrt/autoplay/files/autoplay.init && sh -n box/scripts/build-bundle.sh
 - iPhone 走开再回来，是否真的不会自己连回 F50 的热点（dashplay-tesla 作者在 N1 上的观察）。
 
 ## 5. 持续
+
+每次推送和每个拉取请求，GitHub Actions 先跑 `box/scripts/scan-sensitive.py --blocking`（2026-12-15 起）：被跟踪的文件里出现 MAC 地址、电子邮件地址、手机号、设备序列号、个人目录或者私钥，或者有一个文件按名字看是身份材料（`.pk8`、`.p7b`、`offline-mfi/` 下的文件，只看名字，不读内容），这一步就失败，后面的构建和发布不会进行。输出只有类别、文件和行号，匹配到的内容是打了码的。测试里要用的地址取脚本放行的示例段（`02:00:00:00:00:xx`）。局域网地址、身份文件的名字这一类只列出来供人看，不算失败。本地跑同一个脚本时还会读 `box/artifacts/private-terms.txt` 里车主自己的词表（不进仓库）。
 
 每次改动都要有前后对比：`measure-report.py` 的 CPU0 软中断%、SoC 最高温、降频分钟数，加上相机法的 P50/P95。没有基线的优化不合并。

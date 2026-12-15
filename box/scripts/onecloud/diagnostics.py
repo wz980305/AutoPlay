@@ -420,6 +420,13 @@ def car_address(peers):
     return None
 
 
+def connections(tcp):
+    """How many connections a tcp_stats() result holds: the kernel table's {"n": ...} or ss's list; 0 for none."""
+    if isinstance(tcp, dict):
+        return tcp.get("n", 0)
+    return len(tcp) if isinstance(tcp, list) else 0
+
+
 WIFI_COUNTERS = (("tx", "tx_packets"), ("tx_err", "tx_errors"), ("tx_drop", "tx_dropped"),
                  ("rx", "rx_packets"), ("rx_err", "rx_errors"), ("rx_drop", "rx_dropped"))
 
@@ -595,7 +602,10 @@ def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=
                     # And the car's (2026-12-15): a frozen picture is the iPhone's side or the car's; the page says
                     # which (viewer stats "stallsPhone", "stallsLink"), the car's round trips and connections say why.
                     car = car_address(record.get("peers"))
-                    if car:
+                    car_tcp = tcp_stats(car) if car else None
+                    # Pinged only while it holds a connection to the box (the page is open): nothing is sent to a car
+                    # that is on the Wi-Fi without using the box.
+                    if car and connections(car_tcp):
                         targets["car"] = car
                     record["ping"] = {name: ping_stats(address) for name, address in targets.items()}
                     if targets.get("phone"):
@@ -604,7 +614,7 @@ def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=
                             if peer.get("ip") == targets["phone"]:
                                 peer["is"] = "phone"
                     if car:
-                        record["tcp_car"] = tcp_stats(car)
+                        record["tcp_car"] = car_tcp
                         for peer in record.get("peers") or []:
                             if peer.get("ip") == car:
                                 peer["is"] = "car"

@@ -56,8 +56,43 @@ class StreamReceiveStatsTest {
         stats.flush(ended = true)
         assertTrue(output.single(), output.single().endsWith("ended=true ptsMaxMs=180"))
 
+        assertFalse("no freeze, no freeze figures", output.single().contains("stalls="))
+
         val none = mutableListOf<String>()
         StreamReceiveStats("video", none::add) { 0L }.apply { frameTime(0L); flush(ended = true) }
         assertFalse("no times, no figure", none.single().contains("ptsMaxMs"))
+    }
+
+    @Test fun aFreezeIsTheIphonesOrItsWifis() {
+        // Frames every 25 ms. One gap of 300 ms that the iPhone's own times have too (it made no frame), and one of
+        // 320 ms that they do not have (the frame was made 25 ms after the one before and came late).
+        var clock = 1_000_000_000L
+        val output = mutableListOf<String>()
+        val stats = StreamReceiveStats("video", output::add) { clock }
+        var sender = 0L
+        fun ntp(millis: Long) = ((100L + millis / 1000) shl 32) or ((millis % 1000) * (1L shl 32) / 1000)
+        fun frame(afterMs: Long, senderStepMs: Long = afterMs) {
+            stats.reading(); clock += afterMs * 1_000_000; sender += senderStepMs
+            stats.received(1000); stats.frameTime(ntp(sender)); stats.processed()
+        }
+        repeat(4) { frame(25) }
+        frame(300)                       // the iPhone paused
+        repeat(4) { frame(25) }
+        frame(320, senderStepMs = 25)    // made in time, late on the way
+        repeat(4) { frame(25) }
+        frame(1000)                      // a still screen: one frame a second is no freeze
+        frame(1000)
+        stats.flush(ended = true)
+        val line = output.single()
+        assertTrue(line, line.endsWith("ptsMaxMs=1000 stalls=2 srcStalls=1 upStalls=1 srcMaxMs=300 upMaxMs=295"))
+        assertTrue("short enough for the box's diagnostic record (300 characters a line)", line.length < 300)
+
+        // Without the sender's times a freeze is counted, on neither side.
+        val plain = mutableListOf<String>()
+        clock = 1_000_000_000L
+        val untimed = StreamReceiveStats("video", plain::add) { clock }
+        for (ms in listOf(25L, 25L, 25L, 400L, 25L, 25L)) { untimed.reading(); clock += ms * 1_000_000; untimed.received(1000); untimed.frameTime(0L); untimed.processed() }
+        untimed.flush(ended = true)
+        assertTrue(plain.single(), plain.single().endsWith("ended=true stalls=1 srcStalls=0 upStalls=0 srcMaxMs=0 upMaxMs=0"))
     }
 }

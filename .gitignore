@@ -6,6 +6,13 @@ identity/
 **/identity/*.key
 **/identity/*.der
 **/identity/*.bin
+# The same by name, wherever a copy is put down (review 2026-12-15: outside an identity/ directory nothing ignored them).
+*.pk8
+*.p7b
+
+# The owner's private word list for box/scripts/scan-sensitive.py (names, SSIDs, device names). The script called it
+# git-ignored; until 2026-12-15 it was not.
+box/artifacts/
 
 # Build outputs
 dist/
@@ -29,6 +36,7 @@ state/
 .vscode/
 __pycache__/
 *.pyc
+.coverage
 
 # Raw in-car photos and videos: iPhone originals carry GPS EXIF/QuickTime location and run to ~100 MB;
 # stripped, resized copies for the README live in docs/images/.
