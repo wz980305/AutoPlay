@@ -20,7 +20,7 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
         private set
     @Volatile var fps: Int = fps
         private set
-    @Volatile var uiScale: Int = uiScale
+    @Volatile var uiScale: Int = sizeOf(uiScale)
         private set
     @Volatile var hevc: Boolean = hevc
         private set
@@ -40,7 +40,7 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
         this.width = width
         this.height = height
         this.fps = fps
-        this.uiScale = CarPlayUiScale.sanitize(uiScale)
+        this.uiScale = sizeOf(uiScale)
         this.hevc = hevc
         this.areas = areas
         this.area = area.coerceIn(0, maxOf(0, areas.lastIndex))
@@ -50,7 +50,7 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
     /** Whether [width]..[realWidthMm] are what the phone was told: then only the area in use may differ. */
     fun sameStream(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolean, areas: List<ViewArea>,
                    realWidthMm: Int? = this.realWidthMm): Boolean =
-        width == this.width && height == this.height && fps == this.fps && CarPlayUiScale.sanitize(uiScale) == this.uiScale &&
+        width == this.width && height == this.height && fps == this.fps && sizeOf(uiScale) == this.uiScale &&
             hevc == this.hevc && areas == this.areas && realMm(realWidthMm) == this.realWidthMm
 
     fun useArea(index: Int) { area = index.coerceIn(0, maxOf(0, areas.lastIndex)) }
@@ -72,7 +72,7 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
      * deferred it again on the next drive (F50, 2026-10-22).
      */
     fun forNextStart(): DisplayPrefs = pending?.let {
-        DisplayPrefs(it.width, it.height, it.fps, CarPlayUiScale.sanitize(it.uiScale), it.hevc,
+        DisplayPrefs(it.width, it.height, it.fps, sizeOf(it.uiScale), it.hevc,
             it.areas.takeIf { areas -> areas.size > 1 } ?: emptyList(), it.area)
     } ?: DisplayPrefs(width, height, fps, uiScale, hevc, areas, area)
 
@@ -98,7 +98,7 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
      * the icons changed with the shapes remembered, and the largest window showed less once a change dropped them.)
      */
     fun physicalWidthMm(): Int {
-        // The window's real width when the page gives it (2026-12-15): the four sizes are then a factor on CarPlay's own size,
+        // The window's real width when the page gives it (2026-12-15): the sizes are then a factor on CarPlay's own size,
         // which was 250 mm whatever the window, and the Model 3's window is about 200 mm wide. CarPlay drew at about 80 % of
         // its own size there (review 2026-12-15, from the demo footage of 2026-11-29), and at about 133 % in the
         // full-width page. With view areas the stream is not the window: those keep the millimetre presets.
@@ -117,14 +117,20 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
         /** As many as the page declares (display-fit.ts MAX_AREAS; 4 until 2026-10-21). */
         const val MAX_AREAS = 8
 
-        /** The size setting as the stream's physical width: large, standard, small, smaller. It keeps the old UI-scale
-         *  values (115/100/85/75), so saved settings carry over; standard is 250 mm (the plain 200 before, but the
+        /** The size setting as the stream's physical width: large, standard, small. It keeps the old UI-scale
+         *  values (115/100/85), so saved settings carry over; standard is 250 mm (the plain 200 before, but the
          *  windows with areas were already shown at about 230-270 mm). */
-        val SIZE_MM = mapOf(115 to 200, 100 to 250, 85 to 300, 75 to 350)
+        val SIZE_MM = mapOf(115 to 200, 100 to 250, 85 to 300)
 
         /** The size setting against the window's real width (2026-12-15): standard is CarPlay's own size, the others keep the
-         *  steps of [SIZE_MM] (200, 300 and 350 against 250 mm). A narrower width told gives larger controls. */
-        val SIZE_FACTOR = mapOf(115 to 0.8, 100 to 1.0, 85 to 1.2, 75 to 1.4)
+         *  steps of [SIZE_MM] (200 and 300 against 250 mm). A narrower width told gives larger controls. */
+        val SIZE_FACTOR = mapOf(115 to 0.8, 100 to 1.0, 85 to 1.2)
+
+        /** The content size as 1.8.1 offers it: 大 115, 标准 100, 小 85. 「更小」 (75; 350 mm, then 1.4 times the window)
+         *  went at the owner's word on 2026-12-15, with CarPlay drawn at its own size: a box that still holds it, or a
+         *  page from before that sends it, gets 「小」, the nearest that is left. Any other unknown value is 标准. */
+        const val SMALLER_UNTIL_1_8_0 = 75
+        fun sizeOf(uiScale: Int): Int = if (uiScale == SMALLER_UNTIL_1_8_0) 85 else CarPlayUiScale.sanitize(uiScale)
 
         /** A window's real width as the page gives it, or null when there is none or it cannot be a screen's. */
         fun realMm(value: Int?): Int? = value?.takeIf { it in 40..2000 }

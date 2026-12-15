@@ -30,7 +30,7 @@ const messages = {
   debugHud: ['显示调试信息', 'Show debug info'],
   compatDisplay: ['兼容显示', 'Compatible display'],
   ui: ['CarPlay 内容大小', 'Content size'],
-  fps: ['帧率', 'Frame rate'], codec: ['视频编码', 'Video codec'], codecAuto: ['自动', 'Automatic'], standard: ['标准', 'Standard'], large: ['大', 'Large'], small: ['小', 'Small'], smaller: ['更小', 'Smaller'],
+  fps: ['帧率', 'Frame rate'], codec: ['视频编码', 'Video codec'], codecAuto: ['自动', 'Automatic'], standard: ['标准', 'Standard'], large: ['大', 'Large'], small: ['小', 'Small'],
   loading: ['正在读取…', 'Loading…'], applying: ['正在应用…', 'Applying…'], applied: ['已保存，正在重新连接 CarPlay', 'Saved, reconnecting CarPlay'],
   deferred: ['下次连接 iPhone 时生效。', 'Takes effect at the next connection.'],
   nextSession: ['新画质下次连接 iPhone 时生效。', 'The new quality takes effect on the next iPhone connection.'],
