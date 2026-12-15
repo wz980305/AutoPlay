@@ -292,6 +292,20 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
     assert.doesNotMatch(narrow,/:root/,'no root size of its own between 480 and 760 px');
     assert.match(narrow,/dialog header \{ padding-left:var\(--space-3\); padding-right:var\(--space-3\); \}/);
     assert.match(phone,/:root \{ font-size:17px; --hit-primary:3rem; --hit-secondary:2\.7rem; --bar:4\.2rem; \}/);
+    // 1.8.1 (the owner, 2026-12-15): the panel a sixth smaller in a Tesla's windows, its text as tall as CarPlay's
+    // own now that CarPlay is drawn at its own size. One rem is the floor of the clamp in both windows (601 and 706
+    // CSS px high): 16.667 px, a row's label 20 px, a row 60 px. The compatibility check has the same size.
+    { const sheet=css;
+      const [,low,vmin,high]=sheet.match(/\n  font-size:clamp\(([\d.]+)px, ([\d.]+)vmin, ([\d.]+)px\);/).map(Number);
+      const rem=height=>Math.min(high,Math.max(low,vmin*height/100));
+      assert.deepEqual([low,vmin,high],[16.667,2.3,24]);
+      assert.deepEqual([601,706.5].map(rem),[16.667,16.667],'the Tesla\'s two windows: the same size');
+      assert.deepEqual([Math.round(rem(601)*1.2),Math.round(rem(601)*3.6)],[20,60]);
+      assert.equal(rem(1200),24,'a larger viewport grows as before');
+      assert.match(readFileSync(new URL('./index.html',import.meta.url),'utf8'),/\.bc\{[^}]*font-size:17px;font-size:clamp\(16\.667px,2\.3vmin,24px\)/);
+      assert.match(sheet,/--t-mono:max\(\.8rem, 16px\)/,'the debug overlay keeps its 16 px in the car');
+      assert.match(phone,/#debug-hud \{ font-size:\.8rem; \}/,'and its 13.6 px on a phone');
+      assert.ok(sheet.indexOf('#debug-hud { position:absolute')<sheet.indexOf('@media (max-width:480px)'),'the phone rule comes after the overlay\'s own'); }
     assert.doesNotMatch(css,/\.settings-page > \.group-title:first-child/,'a page\'s first heading keeps the heading\'s margin, as the box page\'s categories do');
   }
   // The waiting screen is drawn before the bundle runs, so index.html's head decides day or night by itself. Its few
