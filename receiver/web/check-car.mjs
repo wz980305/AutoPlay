@@ -474,6 +474,12 @@ console.log('View areas: shapes learned once, switched without reconnecting.');
     assert.doesNotMatch(i18n,/增强模式|Enhanced mode|性能模式|Performance mode|performanceMode/);
     assert.doesNotMatch(readFileSync(new URL('./index.html',import.meta.url),'utf8'),/performance-mode/);
     assert.match(readFileSync(new URL('./src/main.ts',import.meta.url),'utf8'),/localStorage\.removeItem\('f50-performance-mode'\)/);
+    // 「CarPlay 内容大小」 has three steps since 1.8.1 (the owner, 2026-12-15): 「更小」 went with CarPlay drawn at its own
+    // size, and a box that had it saved reports 「小」 (DisplayState.sizeOf), so the row never shows a value it lacks.
+    { const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+      const steps=[...html.match(/<select id="ui-scale"[^>]*>(.*?)<\/select>/)[1].matchAll(/value="(\d+)" data-i18n="(\w+)"/g)].map(m=>[m[1],m[2]]);
+      assert.deepEqual(steps,[['85','small'],['100','standard'],['115','large']]);
+      assert.doesNotMatch(i18n,/更小|Smaller/); }
   }
 }
 { // Debug overlay (2026-10-16; two lines since 1.3.0, the page plays no sound): nothing for no picture yet.
