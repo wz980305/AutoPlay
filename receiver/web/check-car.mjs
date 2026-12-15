@@ -6,16 +6,16 @@ async function load(name, transform = s => s) {
   const {outputText}=ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}});
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 }
-const {suggestedResolution,windowResolution,windowShape,aspectChanged,shownSize,areaPlan,areaSize,areaFor,sameStream,showsShape,MAX_AREAS,frameRateCheck}=await load('display-fit');
+const {windowResolution,exactResolution,showsExact,windowShape,aspectChanged,shownSize,areaPlan,areaSize,areaFor,sameStream,showsShape,MAX_AREAS,frameRateCheck}=await load('display-fit');
 { // 60 fps the decoder cannot keep up with (Zeekr 7X): two 10 s reports in a row with two catch-ups each go to 30 fps.
   let c=frameRateCheck(0,3,60);assert.deepEqual(c,{run:1,lower:false},'one report is not enough');
   assert.deepEqual(frameRateCheck(c.run,2,60),{run:0,lower:true},'two in a row lower it');
   assert.deepEqual(frameRateCheck(c.run,1,60),{run:0,lower:false},'a single catch-up in between starts over');
   assert.deepEqual(frameRateCheck(1,5,30),{run:0,lower:false},'30 fps is never lowered'); }
 { // XPeng fullscreen is 876x579 or 876x641 CSS px (dock shown or not): 1280x846 or 1280x936 (F50 drive 2026-10-13).
-  // With view areas the page (1280x756) and both fullscreen heights are areas: learned once, then switched.
-  const s846=suggestedResolution(876,579),s936=suggestedResolution(876,641),page=suggestedResolution(876,518);
-  assert.deepEqual([s846,s936],[{width:1280,height:846},{width:1280,height:936}]);
+  // With view areas the page (1280x756) and both fullscreen heights are areas: learned once, then switched. (The sizes
+  // were 「增强模式」's, the long side upsized to 1280; that mode went on 2026-12-15, the view areas stay frozen, ADR-5.)
+  const s846={width:1280,height:846},s936={width:1280,height:936},page={width:1280,height:756};
   const start={width:1280,height:756,hevc:false,fps:30};
   let plan=areaPlan(start,s846,false,[page]); let display=plan.display, shapes=plan.shapes;
   plan=areaPlan(display,s936,false,shapes); display=plan.display; shapes=plan.shapes;
@@ -25,20 +25,30 @@ const {suggestedResolution,windowResolution,windowShape,aspectChanged,shownSize,
     assert.deepEqual(next.display,{...display,area:index},'every later change only switches area');
     display=next.display; }
   assert.equal(areaPlan(display,page,false,shapes),null,'the same shape never'); }
-// Auto with a fast decoder goes up to 2560 on the long side (user 2026-10-19: owners set 2560 by hand on 2.5K screens);
-// a Tesla's 1920x1200 panel (1254x784 CSS px at 1.53) stays as it was.
-assert.deepEqual(suggestedResolution(2560,1440,2560),{width:2560,height:1440},'a 2.5K screen gets its own pixels');
-assert.deepEqual(suggestedResolution(3840,2160,2560),{width:2560,height:1440},'never beyond 2560');
-assert.deepEqual(suggestedResolution(1254*1.53,784*1.53,2560),{width:1918,height:1200},'Tesla: same as before');
-assert.deepEqual(suggestedResolution(2560,1440),{width:1920,height:1080},'1920 unless asked for more');
-{ // Tesla defaults (2026-10-26): performance mode off, long side capped at 1920 (the f50-allow-2560 switch went in 1.3.2). The two shapes a
-  // Tesla page takes (Model 3/Y, DPR 1.53): windowed 773x601 CSS, borderless 1256x706 CSS (view-areas header).
+{ // Tesla defaults (2026-10-26): long side capped at 1920 (the f50-allow-2560 switch went in 1.3.2). The two shapes a
+  // Tesla page took (Model 3/Y, DPR 1.53): windowed 773x601 CSS, borderless 1256x706 CSS (gone since 1.6.6).
   const dpr=1.53;
   assert.deepEqual(windowResolution(773,601,1920),{width:774,height:602},'first session, slow or unproven decoder: the window as it is');
-  assert.deepEqual(windowResolution(773*dpr,601*dpr,1920),{width:1182,height:920},'fast decoder, windowed: real pixels');
+  assert.deepEqual(windowResolution(773*dpr,601*dpr,1920),{width:1182,height:920},'fast decoder, windowed: real pixels (1.8.0 and before)');
   assert.deepEqual(windowResolution(1256*dpr,706*dpr,1920),{width:1920,height:1080},'fast decoder, borderless: 1922 px capped to 1920');
-  assert.deepEqual(suggestedResolution(773,601,1920),{width:1280,height:996},'performance mode on, windowed: upsized to 1280');
   assert.deepEqual(windowResolution(1256*dpr,706*dpr,2560),{width:1922,height:1080},'why the 2560 switch went (1.3.2): in a Tesla it only ever added 2 px'); }
+{ // Each stream pixel one of the screen's (2026-12-15). The windowed page is 1183 x 920 device pixels as Chrome lays it
+  // out; the 1182-pixel stream of 1.8.0 was stretched over it, resampling every column. Now 1184 x 920, shown at its own
+  // size from the top left, its last column outside the window.
+  assert.deepEqual(exactResolution({width:1183,height:920}),{width:1184,height:920},'the Tesla window, rounded up to even');
+  assert.ok(showsExact({width:1184,height:920},{width:1183,height:920}),'one column outside the window');
+  assert.ok(showsExact({width:1184,height:920},{width:1184,height:920}),'or none');
+  assert.ok(!showsExact({width:1182,height:920},{width:1183,height:920}),'1.8.0\'s stream: stretched, resampled');
+  assert.ok(!showsExact({width:1186,height:920},{width:1183,height:920}),'two columns more would cut CarPlay off');
+  assert.ok(!showsExact({width:1184,height:920},{width:0,height:0}),'no window measured');
+  assert.equal(exactResolution({width:1921,height:1080}),null,'the full-width page passes 1920: scaled, as before');
+  assert.equal(exactResolution({width:700,height:900}),null,'below 720 wide CarPlay is cramped: scaled up, as before');
+  assert.deepEqual(exactResolution({width:1372,height:686}),{width:1372,height:686},'a window of even size is its own size');
+  // CarPlay is told the window's real width (2026-12-15): a different width is a new stream, as a new size is.
+  const told={width:1184,height:920,fps:60,uiScale:100,hevc:true,realWidthMm:205};
+  assert.ok(sameStream(told,{...told}),'same width, same stream');
+  assert.ok(!sameStream(told,{...told,realWidthMm:332}),'another width renegotiates');
+  assert.ok(!sameStream({...told,realWidthMm:undefined},told),'the first page that gives it renegotiates once'); }
 // Normal mode: the window's own size, a 720 minimum width, the same maximum (2026-10-23).
 assert.deepEqual(windowResolution(876,518),{width:876,height:518},'a 2/3 window keeps its size');
 assert.deepEqual(windowResolution(490,580),{width:720,height:852},'the 1/3 window gets the minimum width');
@@ -47,11 +57,11 @@ assert.deepEqual(windowResolution(3840,2160),{width:1920,height:1080},'and the m
 { // A Tesla page (2026-10-16 diagnosis): 1280x996 H.264 first, then the browser proves a fast decoder. Real pixels and
   // H.265 for the same window are sharper only: that waits for the session to end. A new shape cannot wait.
   const live={width:1280,height:996,fps:60,uiScale:100,hevc:false};
-  const sharp=suggestedResolution(1254*1.53,976*1.53,2560);
+  const sharp={width:1918,height:1494};
   const plan=areaPlan(live,sharp,true,[{width:1280,height:996}]);
   assert.ok(plan&&!sameStream(live,plan.display),'sharper and H.265 is a new stream');
   assert.ok(showsShape(live,sharp),'but the phone already has this shape: it waits');
-  const full=suggestedResolution(1254,744);
+  const full={width:1280,height:760};
   assert.ok(!showsShape(live,full),'fullscreen the first time is a new shape: now');
   const both=areaPlan(live,full,false,[{width:1280,height:996}]).display;
   assert.ok(showsShape(both,{width:1280,height:996})&&showsShape(both,full),'each declared area counts');
@@ -64,7 +74,7 @@ assert.deepEqual(shownSize(1280,846,1082,1280),{width:1082,height:1280},'no blac
 assert.deepEqual(shownSize(0,0,1280,756),{width:0,height:0},'no picture yet');
 for(const [w,h] of [[1920,1080],[2560,1440],[1920,720],[720,1280],[800,480],[320,700]]){
  assert.deepEqual(shownSize(1280,720,w,h),{width:w,height:h},'always fills the view');
- const target=suggestedResolution(w,h);assert.ok(Object.values(target).every(v=>v>=480&&v<=1920&&v%2===0));
+ const target=windowResolution(w,h);assert.ok(Object.values(target).every(v=>v>=2&&v<=1920&&v%2===0)&&target.width>=720);
  assert.ok(!aspectChanged(target,target));
 }
 assert.equal(aspectChanged({width:1280,height:720},{width:1920,height:1080}),false);
@@ -78,6 +88,26 @@ assert.equal(aspectChanged({width:1280,height:720},{width:1920,height:720}),true
   for(const t of [0,20,40,400,420,1400,2400]){clock=t;player.pushFrame({data:new Uint8Array([1]),keyframe:false});}
   assert.deepEqual(player.takeStalls(),{stalls:1,stallMaxMs:360,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0},'Only a gap with frames flowing on both sides counts; motion ending into an idle screen (1 frame/s) does not');
   assert.deepEqual(player.takeStalls(),{stalls:0,stallMaxMs:0,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0},'Counters restart for each report');
+  // Where a freeze came from (2026-12-15), from the box's send times. Frames every 20 ms; the box sends one gap of
+  // 300 ms (the iPhone's side), then sends on time while the page gets one frame 300 ms late (the car's side).
+  // (A fresh player, its frames taken as painted: this check is about the gaps, not a decoder falling behind.)
+  const timed=new VideoPlayer({getContext(){return null;}},()=>{},()=>{},()=>{});
+  timed.state={usesDescription:false,timestampUs:0,frameIntervalUs:16667,decoder:{decode(){},decodeQueueSize:0}};
+  const push=(t,sentMs)=>{clock=t;timed.arrivals.clear();timed.pushFrame({data:new Uint8Array([1]),keyframe:false,sentUs:sentMs*1000});};
+  const box=[0,20,40,340,360,380,400,420,440];
+  const page=[5,25,45,345,365,385,705,725,745];
+  box.forEach((b,i)=>push(10_000+page[i],1_000+b));
+  assert.deepEqual(timed.takeStalls(),{stalls:2,stallMaxMs:320,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,
+    stallsPhone:1,stallsLink:1,stallPhoneMs:300,stallLinkMs:300,linkMaxMs:300},'one freeze on each side');
+  [[10_800,900],[10_820,920],[10_840,940]].forEach(([t,sent])=>push(t,sent));
+  assert.deepEqual(timed.takeStalls(),{stalls:0,stallMaxMs:0,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,linkMaxMs:0},
+    'no freeze: only how much the link delayed a frame; the box\'s clock stepping back (a restart) is not counted');
+  // A gap the box made by holding frames back from a page that was behind (Wire.FLAG_AFTER_HOLD) is the link's, though
+  // the box's send times have it too.
+  const held=(t,sentMs,afterHold=false)=>{clock=t;timed.arrivals.clear();timed.pushFrame({data:new Uint8Array([1]),keyframe:afterHold,sentUs:sentMs*1000,afterHold});};
+  held(11_000,1_100);held(11_020,1_120);held(11_420,1_520,true);held(11_440,1_540);
+  assert.deepEqual(timed.takeStalls(),{stalls:1,stallMaxMs:400,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,
+    stallsPhone:0,stallsLink:1,stallPhoneMs:0,stallLinkMs:400,linkMaxMs:400},'frames held back by the box: the link\'s side');
   Object.defineProperty(performance,'now',{value:realNow,configurable:true,writable:true}); }
 { // A decoder slower than the stream (Zeekr 7X, 2026-10-19: 60 fps asked, 504 to 1689 frames queued, seconds behind):
   // the page skips picture frames up to the next keyframe and shows that one at once.
@@ -439,11 +469,11 @@ console.log('View areas: shapes learned once, switched without reconnecting.');
     assert.match(i18n,/accessHint: \['[^']*然后重新载入。', '[^']*then reload\.'\]/);
     // 2026-12-13: and a row that reloads, shown in that state only (HIG Writing: a button, not a description)
     assert.match(i18n,/reload: \['重新载入', 'Reload'\]/);
-    // The switch that renders CarPlay larger and shrinks it into the window is 「增强模式」 (1.5.2): "performance" read
-    // as faster, and it costs speed for sharpness. Its stored flag keeps the old key, so a browser's choice survives.
-    assert.match(i18n,/performanceMode: \['增强模式', 'Enhanced mode'\]/);
-    assert.doesNotMatch(i18n,/性能模式|Performance mode/);
-    assert.match(readFileSync(new URL('./src/main.ts',import.meta.url),'utf8'),/readFlag\('f50-performance-mode'\) === '1'/);
+    // 「增强模式」 (1.5.2 to 1.8.0, 「性能模式」 before) rendered CarPlay larger and shrank it into the window. It went on
+    // 2026-12-15 (ADR-26): the window's own pixels are the sharpest; the flag a browser still holds is dropped.
+    assert.doesNotMatch(i18n,/增强模式|Enhanced mode|性能模式|Performance mode|performanceMode/);
+    assert.doesNotMatch(readFileSync(new URL('./index.html',import.meta.url),'utf8'),/performance-mode/);
+    assert.match(readFileSync(new URL('./src/main.ts',import.meta.url),'utf8'),/localStorage\.removeItem\('f50-performance-mode'\)/);
   }
 }
 { // Debug overlay (2026-10-16; two lines since 1.3.0, the page plays no sound): nothing for no picture yet.

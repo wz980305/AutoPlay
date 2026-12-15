@@ -4,7 +4,7 @@ import { InputController } from './input';
 import { VideoPlayer } from './video';
 import { Connection } from './ws';
 import { LagProbe } from './lag';
-import { suggestedResolution, windowResolution, areaSize, sameStream, frameRateCheck, type Area } from './display-fit';
+import { windowResolution, exactResolution, showsExact, areaSize, sameStream, frameRateCheck, type Area } from './display-fit';
 import { TESLA } from './flags';
 import { statusHint } from './status';
 import { t, language, setLanguage, type Key } from './i18n';
@@ -55,21 +55,26 @@ let urgentChange = '';
 /** This page asked for a renegotiation: keep the layout of the picture on screen until the new one comes. */
 let expectRestart = false, expectTimer = 0;
 interface Display { width: number; height: number; fps: number; uiScale: number; hevc: boolean; areas?: Area[]; area?: number; pending?: boolean;
+  /** The window's real width the box holds, and the width CarPlay is told, in mm (2026-12-15; absent from an older box). */
+  realWidthMm?: number; widthMm?: number;
   /** The car-location switch and the datum of the browser's coordinates (1.4.0; absent from an older box). */
   carLocation?: boolean; carLocationDatum?: string; }
 let display: Display | null = null;
-/** Enhanced mode (「增强模式」; called performance mode until 1.5.1, which read as "faster" when it costs speed for
- *  sharpness - the owner's name, 2026-11-13; the stored flag keeps its old key so a browser's choice survives):
- *  upsize each window to the sharpest size (long side at least 1280), then shrink it into the
- *  window. Off (the Tesla default, 2026-10-26: the F50 and the iPhone run cooler, and a Tesla's panel is dense enough
- *  at the window's own pixels): the window's own size (minimum width 720). 2026-10-23, in Advanced. */
-const performanceMode = el<HTMLInputElement>('performance-mode');
-performanceMode.checked = readFlag('f50-performance-mode') === '1';
+/** 「增强模式」 (2026-10-23 to 1.8.0) rendered CarPlay larger and shrank it into the window. It went on 2026-12-15
+ *  (ADR-26): in a Tesla the window's own pixels are the sharpest (a picture shrunk into the window is resampled), and
+ *  CarPlay's size is the 「CarPlay 内容大小」 setting's. The flag a browser may still hold is dropped. */
+try { localStorage.removeItem('f50-performance-mode'); } catch { /* Nothing to drop. */ }
 /** The long side is capped at 1920 (1.3.2). The "Allow 2560" switch of 1.0-1.3.1 is gone: it only raised the cap for a
  *  2.5K screen, a Tesla's widest page (borderless, 1256 CSS px at 1.53, a mode gone since 1.6.6) was 1922 px and came out 2 px wider with it, and
  *  an MCU2 (Atom) Tesla must never be sent 2560 (hardware review H1). The flag a browser may still hold is dropped. */
 try { localStorage.removeItem('f50-allow-2560'); } catch { /* Nothing to drop. */ }
-const performanceOn = () => performanceMode.checked;
+/** The window's size in device pixels as the browser lays it out (2026-12-15; null until measured or where the browser
+ *  cannot say): the stream is made this size, so each of its pixels is one of the screen's (exactResolution). */
+let deviceBox: Area | null = null;
+/** The window's width on the screen in mm (2026-12-15). A Tesla's CSS pixel is 1/96 inch: 1.53 device pixels at
+ *  147 ppi (Model 3 Highland, Model Y); a 2022 Model 3's 15-inch screen at 151 ppi is 2.7 % smaller. CarPlay is told
+ *  this width (DisplayState.physicalWidthMm on the box), so it draws at its own size in any window. */
+const windowMm = () => Math.round(screen.clientWidth * 25.4 / 96);
 const nightSelect = el<HTMLSelectElement>('night-mode');
 nightSelect.value = parseNightMode(localStorage.getItem('f50-night-mode'));
 const darkQuery = matchMedia('(prefers-color-scheme: dark)');
@@ -171,10 +176,17 @@ function fit() {
   // The area's share of the stream as declared: a stream decoded at another size than declared (a canvas scaled for
   // the old UI size, 2026-10-22) cut the area's right and bottom off when measured against the decoded size.
   const areas = display?.areas ?? [], area = areas.length > 1 ? areas[display?.area ?? 0] : undefined;
+  // A stream of the window's own device pixels is shown at its own size from the top left (2026-12-15): stretched
+  // over the window it was resampled in every column, softening each line of text. The one extra column or row of
+  // the rounding to even lies outside the window (#screen-container.exact).
+  const exact = !area && deviceBox !== null && showsExact({ width: canvas.width, height: canvas.height }, deviceBox);
+  const dpr = window.devicePixelRatio || 1;
   const size = area && display ? areaSize(display.width, display.height, area, screen.clientWidth, screen.clientHeight)
+    : exact ? { width: canvas.width / dpr, height: canvas.height / dpr }
     : areaSize(canvas.width, canvas.height, undefined, screen.clientWidth, screen.clientHeight);
   surface.style.width = `${size.width}px`; surface.style.height = `${size.height}px`;
   screen.classList.toggle('area', !!area);
+  screen.classList.toggle('exact', exact);
 }
 /** Every notice on this page is a capsule (capsule.ts, 1.6.2). The decoder's own words go to the box's log (viewer
  *  stats ev 17), not on the screen. */
@@ -458,7 +470,7 @@ function endExpectRestart() { expectRestart = false; window.clearTimeout(expectT
 async function saveDisplay(target: Display, how: { defer?: boolean; reason: string }): Promise<boolean> {
   if (displayBusy || !token) return false;
   displayBusy = true; el<HTMLButtonElement>('apply').disabled = true; el<HTMLFieldSetElement>('display-fields').disabled = true;
-  for (const id of ['codec', 'performance-mode']) el<HTMLInputElement | HTMLSelectElement>(id).disabled = true;
+  el<HTMLSelectElement>('codec').disabled = true;
   if (how.reason === 'manual') applyBusy(true); else setDisplayStatus('applying');   // the page's own changes keep the footer
   // A renegotiation is coming: hold the layout from now, the session's end may arrive before this answer.
   const restart = active && !how.defer && (!display || !sameStream(display, target));
@@ -480,7 +492,7 @@ async function saveDisplay(target: Display, how: { defer?: boolean; reason: stri
     return false;
   }
   finally { displayBusy=false; el('apply').classList.remove('busy'); el<HTMLButtonElement>('apply').disabled=false; el<HTMLFieldSetElement>('display-fields').disabled=false;
-    for (const id of ['codec', 'performance-mode']) el<HTMLInputElement | HTMLSelectElement>(id).disabled = false;
+    el<HTMLSelectElement>('codec').disabled = false;
     render(); }
 }
 function scheduleAuto() {
@@ -499,8 +511,8 @@ async function adapt() {
   if (busy() || !display) return;
   const urgent = urgentChange; urgentChange = '';
   const target=autoTarget();
-  const next={...display,width:target.width,height:target.height,areas:[],area:0,hevc:wantHevc()};
-  const key=`${next.width}x${next.height}${next.hevc?'-h265':''}`;
+  const next={...display,width:target.width,height:target.height,areas:[],area:0,hevc:wantHevc(),realWidthMm:windowMm()};
+  const key=`${next.width}x${next.height}${next.hevc?'-h265':''}-${next.realWidthMm}mm`;
   if (key===lastAutoTarget) return;
   // Avoid a reconnect loop even when another viewer has a different screen shape.
   lastAutoTarget=key;
@@ -511,25 +523,31 @@ async function adapt() {
   fit();
 }
 /** The window's own size, at the sharpest the box offers: the CSS size times the pixels used (the device pixel ratio
- *  with a fast decoder), long side 1280 to 1920. Each window size
- *  is its own CarPlay session (2026-10-23: one stream shared by several window shapes made small windows soft and
- *  cramped). */
+ *  with a fast decoder), width 720 to 1920. With every device pixel used it is the window's size in device pixels,
+ *  rounded up to even (2026-12-15: 1184 x 920 in a Tesla, shown without resampling; fit). Each window size is its own
+ *  CarPlay session (2026-10-23: one stream shared by several window shapes made small windows soft and cramped). */
 function autoTarget() {
-  const pixels=fastDecoder()?Math.min(2,Math.max(1,window.devicePixelRatio||1)):1;
-  const max=1920, width=screen.clientWidth*pixels, height=screen.clientHeight*pixels;
-  return performanceOn() ? suggestedResolution(width,height,max) : windowResolution(width,height,max);
+  const dpr=window.devicePixelRatio||1, pixels=fastDecoder()?Math.min(2,Math.max(1,dpr)):1, max=1920;
+  const exact=pixels===dpr && deviceBox ? exactResolution(deviceBox,max) : null;
+  return exact ?? windowResolution(screen.clientWidth*pixels,screen.clientHeight*pixels,max);
 }
 el<HTMLSelectElement>('codec').value = readFlag('f50-codec') || 'auto';
 el<HTMLSelectElement>('codec').onchange=() => { unstay(); saveFlag('f50-codec', el<HTMLSelectElement>('codec').value); lastAutoTarget=''; urgentChange='manual'; scheduleAuto(); };
-performanceMode.onchange=() => { saveFlag('f50-performance-mode',performanceMode.checked?'1':'0'); lastAutoTarget=''; urgentChange='manual'; scheduleAuto(); };
 el<HTMLFormElement>('display-form').onsubmit=event => {
   event.preventDefault();
   // The size is always the window's own (autoTarget; the typed width/height of the custom mode are gone): the form
   // changes frame rate, UI size or codec; the areas are empty now that each window size is its own stream (2026-10-23).
   const size:Pick<Display,'width'|'height'|'areas'|'area'>=display?{width:display.width,height:display.height,areas:[],area:0}:{...autoTarget(),areas:[],area:0};
-  void saveDisplay({...size,fps:Number(el<HTMLSelectElement>('fps').value),uiScale:Number(el<HTMLSelectElement>('ui-scale').value),hevc:wantHevc()},{reason:'manual'});
+  void saveDisplay({...size,fps:Number(el<HTMLSelectElement>('fps').value),uiScale:Number(el<HTMLSelectElement>('ui-scale').value),hevc:wantHevc(),realWidthMm:windowMm()},{reason:'manual'});
 };
-new ResizeObserver(()=>{ fit(); scheduleAuto(); }).observe(screen);
+// The window's size in device pixels (2026-12-15): what the browser lays out, which a CSS size times the pixel ratio
+// is not (773 CSS px at 1.53 is 1182.7, laid out as 1183). A browser without it keeps the scaled picture.
+const resized = new ResizeObserver(entries => {
+  const box = entries[0]?.devicePixelContentBoxSize?.[0];
+  deviceBox = box && box.inlineSize > 0 && box.blockSize > 0 ? { width: box.inlineSize, height: box.blockSize } : null;
+  fit(); scheduleAuto();
+});
+try { resized.observe(screen, { box: 'device-pixel-content-box' }); } catch { resized.observe(screen); }
 // A finger left down when the page goes away or is frozen stays down on the phone: lift every contact first.
 window.addEventListener('pagehide', () => input.releaseAll());
 document.addEventListener('visibilitychange',()=>{
@@ -543,7 +561,7 @@ function pageEvent(ev: number) {
   connection.send({type:'stats',stats:{ev,hidden:document.hidden?1:0,width:screen.clientWidth,height:screen.clientHeight,...viewport()}});
 }
 /** Which page build runs (raised with each build tried in the car). */
-const BUILD = 202612131500;
+const BUILD = 202612151500;
 /** What the browser says of the space it gives the page, to find the car's bar over a fullscreen page (2026-10-13):
  *  window, visual viewport (and its offset), screen, available screen, outer window, pixel ratio. */
 function viewport(): Record<string, number> {

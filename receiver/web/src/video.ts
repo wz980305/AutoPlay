@@ -78,10 +78,26 @@ export class VideoPlayer {
    *  frames skipped to catch up and the keyframes it caught up at. */
   private stall = VideoPlayer.noStalls();
   private lastGaps = [Infinity, Infinity];
+  /** Where each freeze came from (2026-12-15), from the box's send times on the frames (protocol.ts sentUs). A gap the
+   *  box already had when it passed the frames on came from the iPhone's side (the iPhone or its Wi-Fi to the box: the
+   *  box's own log, "ptsMaxMs" against "readMaxMs", tells which); the rest arose between the box and this page (the
+   *  car's Wi-Fi, TCP, or this page busy), as did all of a gap the box made by holding frames back from a page that
+   *  was behind (afterHold). A freeze is counted on the side that holds most of it; the largest share of each side is
+   *  kept too. linkMaxMs: the most the box-to-page path delayed one frame over the one before it. */
+  private split = VideoPlayer.noSplit();
+  private lastSentUs = 0;
+  private lastBoxGaps = [NaN, NaN];
   private skipping = false;
   private keyframeAskedAt = -Infinity;
   private static noStalls() { return { stalls: 0, stallMaxMs: 0, slowFrames: 0, paintMaxMs: 0, skipped: 0, caughtUp: 0 }; }
-  takeStalls() { const stall = this.stall; this.stall = VideoPlayer.noStalls(); return stall; }
+  private static noSplit() { return { stallsPhone: 0, stallsLink: 0, stallPhoneMs: 0, stallLinkMs: 0, linkMaxMs: -1 }; }
+  /** The report's counts; the freezes' sides only when a freeze had them, linkMaxMs only from a box that times frames. */
+  takeStalls() {
+    const stall = this.stall, split = this.split;
+    this.stall = VideoPlayer.noStalls(); this.split = VideoPlayer.noSplit();
+    const { linkMaxMs, ...sides } = split;
+    return { ...stall, ...(sides.stallsPhone || sides.stallsLink ? sides : {}), ...(linkMaxMs >= 0 ? { linkMaxMs } : {}) };
+  }
 
   configure(message: VideoConfigMessage): void {
     void this.configureAsync(message);
@@ -195,9 +211,22 @@ export class VideoPlayer {
     const now = performance.now(), gap = this.lastArrivalAt ? now - this.lastArrivalAt : Infinity;
     // A still screen brings about one frame a second, and motion that ends leaves such a gap too: only a gap with
     // frames flowing before and after it is a hiccup.
-    const [before, held] = this.lastGaps;
-    if (before < 60 && held > 250 && gap < 60) { this.stall.stalls++; this.stall.stallMaxMs = Math.max(this.stall.stallMaxMs, Math.round(held)); }
+    const sent = message.sentUs ?? 0;
+    const boxGap = !sent || !this.lastSentUs || sent < this.lastSentUs ? NaN : message.afterHold ? 0 : (sent - this.lastSentUs) / 1000;
+    const [before, held] = this.lastGaps, heldAtBox = this.lastBoxGaps[1];
+    if (before < 60 && held > 250 && gap < 60) {
+      this.stall.stalls++; this.stall.stallMaxMs = Math.max(this.stall.stallMaxMs, Math.round(held));
+      if (!Number.isNaN(heldAtBox)) {
+        const link = Math.max(0, held - heldAtBox), split = this.split;
+        if (link > held / 2) split.stallsLink++; else split.stallsPhone++;
+        split.stallPhoneMs = Math.max(split.stallPhoneMs, Math.round(Math.min(held, heldAtBox)));
+        split.stallLinkMs = Math.max(split.stallLinkMs, Math.round(link));
+      }
+    }
+    if (!Number.isNaN(boxGap) && Number.isFinite(gap)) this.split.linkMaxMs = Math.max(this.split.linkMaxMs, Math.round(Math.max(0, gap - boxGap)));
     this.lastGaps = [held, gap];
+    this.lastBoxGaps = [heldAtBox, boxGap];
+    if (sent) this.lastSentUs = sent;
     this.lastArrivalAt = now;
     if (message.data.length === 0) return;
     const oldest = this.arrivals.size >= BEHIND_FRAMES ? this.arrivals.values().next().value : undefined;
@@ -260,6 +289,8 @@ export class VideoPlayer {
     this.keyframeAskedAt = -Infinity;
     this.lastArrivalAt = 0;
     this.lastGaps = [Infinity, Infinity];
+    this.lastSentUs = 0;
+    this.lastBoxGaps = [NaN, NaN];
     this.decodeLatencyMs = 0;
     this.clearWatchdog();
     if (state) {

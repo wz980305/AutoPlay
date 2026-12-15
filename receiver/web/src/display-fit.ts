@@ -1,22 +1,26 @@
-/** Match aspect rather than blindly multiplying by DPR (a 4K car panel need not decode 4K): the long side 1280 to
- *  `max` (1920; auto with a fast decoder asks for up to 2560, as owners of 2.5K screens set by hand, 2026-10-19). */
-export function suggestedResolution(width: number, height: number, max = 1920) {
-  const ratio = Math.min(4, Math.max(0.25, width / Math.max(1, height)));
-  const long = Math.max(1280, Math.min(max, Math.max(width, height)));
-  let w = ratio >= 1 ? long : long * ratio;
-  let h = ratio >= 1 ? long / ratio : long;
-  const grow = Math.max(1, 480 / Math.min(w, h));
-  w *= grow; h *= grow;
-  return { width: Math.round(w / 2) * 2, height: Math.round(h / 2) * 2 };
-}
-/** The window's own size for the normal mode (no upsize to 1280): the CSS size times the pixels used, a minimum
- *  width of 720 (CarPlay's UI is cramped below that in the 1/3 split) and the same maximum (1920; 2560 with a fast
- *  decoder). A larger window keeps its true size; clarity may drop. */
+/** The window's own size: the CSS size times the pixels used, a minimum width of 720 (CarPlay's UI is cramped below
+ *  that in the 1/3 split) and a maximum of 1920. A larger window keeps its true size; clarity may drop. The upsized
+ *  size of 「增强模式」 (long side at least 1280, then shrunk into the window) went with it on 2026-12-15 (ADR-26). */
 export function windowResolution(width: number, height: number, max = 1920, minWidth = 720) {
   const long = Math.max(width, height);
   let factor = Math.max(1, minWidth / Math.max(1, width));
   if (long * factor > max) factor = max / Math.max(1, long);
   return { width: Math.round(width * factor / 2) * 2, height: Math.round(height * factor / 2) * 2 };
+}
+/** The stream for a window shown one stream pixel per screen pixel (2026-12-15): the window's size in device pixels
+ *  rounded up to even, the extra row or column lying outside the window. Null when that is narrower than `minWidth`
+ *  or longer than `max`: the window then gets windowResolution and is shown scaled. */
+export function exactResolution(box: { width: number; height: number }, max = 1920, minWidth = 720) {
+  const width = Math.ceil(box.width / 2) * 2, height = Math.ceil(box.height / 2) * 2;
+  return width >= minWidth && height > 0 && Math.max(width, height) <= max ? { width, height } : null;
+}
+/** Whether a stream of `stream` pixels is shown one pixel per device pixel in a window of `box` device pixels: as
+ *  large as the window or one pixel larger in each direction (exactResolution). A Tesla's window is 1183 x 920 device
+ *  pixels; a 1182-pixel stream stretched over it was resampled in every column (2026-12-15: a one-pixel line kept
+ *  10 % of its contrast mid-screen). */
+export function showsExact(stream: { width: number; height: number }, box: { width: number; height: number }) {
+  const dw = stream.width - box.width, dh = stream.height - box.height;
+  return box.width > 0 && box.height > 0 && dw >= 0 && dw <= 1 && dh >= 0 && dh <= 1;
 }
 export function aspectChanged(a: {width: number; height: number}, b: {width: number; height: number}) {
   return Math.abs((a.width / a.height) / (b.width / b.height) - 1) > 0.025;
@@ -111,11 +115,13 @@ export function areaFor(display: AreaDisplay, target: Area) {
 function pixels(shapes: Area[]) {
   return shapes.length ? Math.max(...shapes.map(s => s.width)) * Math.max(...shapes.map(s => s.height)) : 0;
 }
-/** Whether `next` keeps the stream the phone was told, only the area in use differing: no reconnect. */
-export function sameStream(display: AreaDisplay & { fps?: number; uiScale?: number }, next: AreaDisplay & { fps?: number; uiScale?: number }) {
+type Told = AreaDisplay & { fps?: number; uiScale?: number; realWidthMm?: number };
+/** Whether `next` keeps the stream the phone was told, only the area in use differing: no reconnect. The window's
+ *  real width (2026-12-15) is part of it: CarPlay lays out by the width it is told in mm. */
+export function sameStream(display: Told, next: Told) {
   const a = display.areas ?? [], b = next.areas ?? [];
   return display.width === next.width && display.height === next.height && display.hevc === next.hevc &&
-    display.fps === next.fps && display.uiScale === next.uiScale &&
+    display.fps === next.fps && display.uiScale === next.uiScale && (display.realWidthMm ?? 0) === (next.realWidthMm ?? 0) &&
     a.length === b.length && a.every((s, i) => s.width === b[i].width && s.height === b[i].height);
 }
 /** Whether the display the phone was told already has `target`'s shape (one of its areas, or the whole stream). Then a

@@ -57,5 +57,18 @@ class WireTest {
         assertEquals(Wire.FLAG_KEYFRAME, frame[2])
         assertEquals(3, frame.size - 11)
         assertArrayEquals(payload, frame.copyOfRange(11, frame.size))
+        assertEquals("no send time given: 0, as before 2026-12-15", 0L,
+            java.nio.ByteBuffer.wrap(frame, 3, 8).order(java.nio.ByteOrder.LITTLE_ENDIAN).long)
+    }
+
+    @Test
+    fun videoFrameCarriesTheBoxsSendTime() {
+        val frame = Wire.videoFrame(0, keyframe = false, naluBytes = byteArrayOf(9), sentUs = 123_456_789_012L)
+        assertEquals(123_456_789_012L, java.nio.ByteBuffer.wrap(frame, 3, 8).order(java.nio.ByteOrder.LITTLE_ENDIAN).long)
+        assertEquals(9.toByte(), frame[11])
+        val held = Wire.withFlag(frame, Wire.FLAG_AFTER_HOLD)
+        assertEquals("held back, not a keyframe", 2.toByte(), held[2])
+        assertEquals("the frame every other page gets is unchanged", 0.toByte(), frame[2])
+        assertEquals(3.toByte(), Wire.withFlag(Wire.videoFrame(0, true, byteArrayOf(1)), Wire.FLAG_AFTER_HOLD)[2])
     }
 }

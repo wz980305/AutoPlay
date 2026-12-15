@@ -13,7 +13,7 @@ import com.shilapi.xcertplay.airplay.CarPlayUiScale
 data class ViewArea(val width: Int, val height: Int)
 
 class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolean = false,
-                   areas: List<ViewArea> = emptyList(), area: Int = 0) {
+                   areas: List<ViewArea> = emptyList(), area: Int = 0, realWidthMm: Int? = null) {
     @Volatile var width: Int = width
         private set
     @Volatile var height: Int = height
@@ -29,8 +29,13 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
         private set
     @Volatile var area: Int = area.coerceIn(0, maxOf(0, areas.lastIndex))
         private set
+    /** The page's window as wide as it is on the screen, in mm (2026-12-15; null from an older page): CarPlay
+     *  is told this width, times the size setting ([SIZE_FACTOR]), so it draws at its own size in any window. */
+    @Volatile var realWidthMm: Int? = realMm(realWidthMm)
+        private set
 
-    fun update(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolean, areas: List<ViewArea> = emptyList(), area: Int = 0) {
+    fun update(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolean, areas: List<ViewArea> = emptyList(), area: Int = 0,
+               realWidthMm: Int? = null) {
         pending = null
         this.width = width
         this.height = height
@@ -39,12 +44,14 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
         this.hevc = hevc
         this.areas = areas
         this.area = area.coerceIn(0, maxOf(0, areas.lastIndex))
+        this.realWidthMm = realMm(realWidthMm)
     }
 
-    /** Whether [width]..[areas] are what the phone was told: then only the area in use may differ. */
-    fun sameStream(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolean, areas: List<ViewArea>): Boolean =
+    /** Whether [width]..[realWidthMm] are what the phone was told: then only the area in use may differ. */
+    fun sameStream(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolean, areas: List<ViewArea>,
+                   realWidthMm: Int? = this.realWidthMm): Boolean =
         width == this.width && height == this.height && fps == this.fps && CarPlayUiScale.sanitize(uiScale) == this.uiScale &&
-            hevc == this.hevc && areas == this.areas
+            hevc == this.hevc && areas == this.areas && realMm(realWidthMm) == this.realWidthMm
 
     fun useArea(index: Int) { area = index.coerceIn(0, maxOf(0, areas.lastIndex)) }
 
@@ -66,8 +73,8 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
      */
     fun forNextStart(): DisplayPrefs = pending?.let {
         DisplayPrefs(it.width, it.height, it.fps, CarPlayUiScale.sanitize(it.uiScale), it.hevc,
-            it.areas.takeIf { areas -> areas.size > 1 } ?: emptyList(), it.area)
-    } ?: DisplayPrefs(width, height, fps, uiScale, hevc, areas, area)
+            it.areas.takeIf { areas -> areas.size > 1 } ?: emptyList(), it.area, realMm(it.realWidthMm))
+    } ?: DisplayPrefs(width, height, fps, uiScale, hevc, areas, area, realWidthMm)
 
     /** Takes up the pending change, if any; true when the display changed. */
     fun applyPending(): Boolean {
@@ -75,7 +82,7 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
         pending = null
         val areas = next.areas.takeIf { it.size > 1 } ?: emptyList()
         if (validate(next.width, next.height, next.fps) != null || validateAreas(next.width, next.height, areas, next.area) != null) return false
-        update(next.width, next.height, next.fps, next.uiScale, next.hevc, areas, next.area)
+        update(next.width, next.height, next.fps, next.uiScale, next.hevc, areas, next.area, next.realWidthMm)
         return true
     }
 
@@ -87,7 +94,14 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
      * their share at the same density, so a larger window shows more. (Before, the narrowest area had a fixed 200 mm:
      * the icons changed with the shapes remembered, and the largest window showed less once a change dropped them.)
      */
-    fun physicalWidthMm(): Int = (SIZE_MM[uiScale] ?: SIZE_MM.getValue(CarPlayUiScale.DEFAULT)) * width / maxOf(width, height, 1)
+    fun physicalWidthMm(): Int {
+        // The window's real width when the page gives it (2026-12-15): the four sizes are then a factor on CarPlay's own size,
+        // which was 250 mm whatever the window, and the Model 3's window is about 200 mm wide. CarPlay drew at about 80 % of
+        // its own size there (review 2026-12-15, from the demo footage of 2026-11-29), and at about 133 % in the
+        // full-width page. With view areas the stream is not the window: those keep the millimetre presets.
+        realWidthMm?.takeIf { areas.isEmpty() }?.let { return Math.round(it * (SIZE_FACTOR[uiScale] ?: 1.0)).toInt() }
+        return (SIZE_MM[uiScale] ?: SIZE_MM.getValue(CarPlayUiScale.DEFAULT)) * width / maxOf(width, height, 1)
+    }
 
     val orientation: String get() = if (height > width) "portrait" else "landscape"
 
@@ -104,6 +118,13 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
          *  values (115/100/85/75), so saved settings carry over; standard is 250 mm (the plain 200 before, but the
          *  windows with areas were already shown at about 230-270 mm). */
         val SIZE_MM = mapOf(115 to 200, 100 to 250, 85 to 300, 75 to 350)
+
+        /** The size setting against the window's real width (2026-12-15): standard is CarPlay's own size, the others keep the
+         *  steps of [SIZE_MM] (200, 300 and 350 against 250 mm). A narrower width told gives larger controls. */
+        val SIZE_FACTOR = mapOf(115 to 0.8, 100 to 1.0, 85 to 1.2, 75 to 1.4)
+
+        /** A window's real width as the page gives it, or null when there is none or it cannot be a screen's. */
+        fun realMm(value: Int?): Int? = value?.takeIf { it in 40..2000 }
 
         fun validateAreas(width: Int, height: Int, areas: List<ViewArea>, area: Int): String? = when {
             areas.size > MAX_AREAS -> "at most $MAX_AREAS view areas"

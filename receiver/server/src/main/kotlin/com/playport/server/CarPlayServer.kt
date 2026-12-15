@@ -87,6 +87,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         config.displayAreas.takeIf { DisplayState.validateAreas(config.displayWidth, config.displayHeight, it, config.displayArea) == null }
             ?: emptyList(),
         config.displayArea,
+        config.displayRealWidthMm,
     )
     val hub = WebHub(config, display)
     /** The car browser's position for the iPhone (docs/LOCATION.md); the switch is the page's, kept in config.json. */
@@ -748,7 +749,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         val reason = request.reason.take(16).filter { it.isLetterOrDigit() || it == '-' }.ifEmpty { "-" }
         // Only another of the declared areas (the page's window changed shape): move CarPlay there, no reconnect.
         val session = activeSession
-        if (areas.isNotEmpty() && session != null && display.sameStream(width, height, fps, uiScale, hevc, areas)) {
+        if (areas.isNotEmpty() && session != null && display.sameStream(width, height, fps, uiScale, hevc, areas, request.realWidthMm)) {
             if (request.area == display.area) return DisplayOutcome()
             display.useArea(request.area)
             configStore?.save(persisted().copy(display = display.forNextStart()))
@@ -757,7 +758,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
                 areas[request.area].height, width, height, sent, reason)
             return if (sent) DisplayOutcome() else DisplayOutcome("view area not sent")
         }
-        if (session == null && display.pending == null && display.sameStream(width, height, fps, uiScale, hevc, areas)) {
+        if (session == null && display.pending == null && display.sameStream(width, height, fps, uiScale, hevc, areas, request.realWidthMm)) {
             // Between sessions (CarPlay is coming back, perhaps for this very display): the phone reads the area at its
             // next connection; restarting the invitation cut the reconnection in progress (two restarts within 5 s for
             // the same display, F50 2026-10-19).
@@ -773,11 +774,12 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
                 if (hevc) "h265" else "h264", reason)
             return DisplayOutcome(deferred = true)
         }
-        display.update(width, height, fps, uiScale, hevc, areas, request.area)
+        display.update(width, height, fps, uiScale, hevc, areas, request.area, request.realWidthMm)
         configStore?.save(persisted())
         log.info(
-            "display changed to {}x{} @{}fps uiScale={} codec={} ({}) areas={} ({}); restarting CarPlay",
-            width, height, fps, display.uiScale, if (display.hevc) "h265" else "h264", display.orientation,
+            "display changed to {}x{} @{}fps uiScale={} widthMm={} (window {} mm) codec={} ({}) areas={} ({}); restarting CarPlay",
+            width, height, fps, display.uiScale, display.physicalWidthMm(), display.realWidthMm ?: "-",
+            if (display.hevc) "h265" else "h264", display.orientation,
             areas.joinToString(",") { "${it.width}x${it.height}" }.ifEmpty { "-" }, reason,
         )
         val wasActive = activeSession != null

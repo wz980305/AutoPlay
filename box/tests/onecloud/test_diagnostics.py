@@ -549,5 +549,59 @@ class LagTests(unittest.TestCase):
         self.assertEqual(targets, {'gateway': '192.168.43.1', 'phone': '192.168.43.123'})
 
 
+
+class CarLinkTests(unittest.TestCase):
+    """Where a frozen picture came from (2026-12-15): the car's round trips and connections, the hotspot's counters."""
+
+    def test_the_car_is_the_station_with_a_teslas_name(self):
+        peers = [{'peer': '..00:a4', 'ip': '192.0.2.150', 'name': 'iPhone'},
+                 {'peer': '..00:a1', 'ip': '192.0.2.160', 'name': 'Tesla_Model_3'}]
+        self.assertEqual(diagnostics.car_address(peers), '192.0.2.160')
+        self.assertIsNone(diagnostics.car_address(peers[:1]))
+        self.assertIsNone(diagnostics.car_address([{'peer': '..00:a1', 'name': 'Tesla_Model_Y'}]), 'no address yet')
+        self.assertIsNone(diagnostics.car_address(None))
+
+    def test_the_hotspots_counters(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stats = Path(tmp) / 'wlan0' / 'statistics'
+            stats.mkdir(parents=True)
+            for name, value in (('tx_packets', 1200), ('tx_errors', 3), ('tx_dropped', 7), ('rx_packets', 900)):
+                (stats / name).write_text(f'{value}\n')
+            self.assertEqual(diagnostics.wifi_counters('wlan0', Path(tmp)), {'tx': 1200, 'tx_err': 3, 'tx_drop': 7, 'rx': 900})
+            self.assertEqual(diagnostics.wifi_counters('wlan9', Path(tmp)), {})
+
+    def test_each_sample_pings_the_car_and_reads_its_connections(self):
+        class Platform:
+            ap_interface = 'wlan0'
+            def boot_id(self): return 'abcdef0123'
+            def diagnostics(self):
+                return {'peers': [{'peer': '..00:a4', 'ip': '192.0.2.150', 'name': 'iPhone'},
+                                  {'peer': '..00:a1', 'ip': '192.0.2.160', 'name': 'Tesla_Model_3'}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            receiver = Path(tmp) / 'receiver.log'
+            receiver.write_text('')
+            program = Path(tmp) / 'program'; program.mkdir()
+            (program / 'version.txt').write_text('2026.12.15\n')
+            log = diagnostics.DiagLog(Path(tmp) / 'diag')
+            stopped = threading.Event()
+            with patch('diagnostics.ping_targets', return_value={'phone': '192.0.2.150'}), \
+                    patch('diagnostics.ping_stats', side_effect=lambda address: {'avg': 2.0 if address.endswith('160') else 9.0}), \
+                    patch('diagnostics.tcp_stats', side_effect=lambda address: {'n': 1, 'tx': 1448 if address.endswith('160') else 0}), \
+                    patch('diagnostics.wifi_counters', return_value={'tx': 1200, 'tx_err': 3}), \
+                    patch('diagnostics.StationEvents.look'):
+                diagnostics.start(stopped, log, receiver, Platform(), {'mode': 'ap'}, interval=0.05, state=Path(tmp),
+                                  program=program)
+                for _ in range(100):
+                    if len(log.text().splitlines()) >= 2:
+                        break
+                    stopped.wait(0.02)
+                stopped.set()
+            sample = [json.loads(line) for line in log.text().splitlines()][1]
+        self.assertEqual(sample['ping'], {'phone': {'avg': 9.0}, 'car': {'avg': 2.0}})
+        self.assertEqual(sample['tcp_car'], {'n': 1, 'tx': 1448})
+        self.assertEqual(sample['tcp'], {'n': 1, 'tx': 0})
+        self.assertEqual([peer.get('is') for peer in sample['peers']], ['phone', 'car'])
+        self.assertEqual(sample['wifi'], {'tx': 1200, 'tx_err': 3})
+
 if __name__ == '__main__':
     unittest.main()

@@ -27,6 +27,11 @@ export interface VideoFrameMessage {
   streamType: number;
   keyframe: boolean;
   data: Uint8Array;
+  /** When the box passed the frame on, in µs of its own clock (2026-12-15; 0 from an older box): only differences
+   *  between frames mean anything (video.ts, where a freeze came from). */
+  sentUs?: number;
+  /** The box held picture frames back from this page just before this one (2026-12-15, Wire.FLAG_AFTER_HOLD). */
+  afterHold?: boolean;
 }
 
 export interface AudioConfigMessage {
@@ -136,6 +141,8 @@ export function parseWireMessage(buffer: ArrayBuffer): WireMessage | null {
         streamType: bytes[1],
         keyframe: (bytes[2] & 1) === 1,
         data: bytes.subarray(11),
+        sentUs: view.getUint32(3, true) + view.getUint32(7, true) * 2 ** 32,
+        afterHold: (bytes[2] & 2) === 2,
       };
     }
     case WireType.AudioConfig: {

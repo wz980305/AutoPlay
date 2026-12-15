@@ -10,7 +10,8 @@ import java.nio.ByteOrder
  * Binary framing between the server and browser clients (little-endian).
  *
  * type 1 VIDEO_CONFIG:  [1][streamType u8][codec u8][width u32][height u32][avcC/hvcC record]
- * type 2 VIDEO_FRAME:   [2][streamType u8][flags u8][pts u64][Annex B NAL units]
+ * type 2 VIDEO_FRAME:   [2][streamType u8][flags u8][sentUs u64][Annex B NAL units]
+ *                       flags: 1 keyframe, 2 frames held back from this page just before it; sentUs 0 before 2026-12-15
  * type 3 AUDIO_CONFIG:  [3][streamType u8][codec u8][sampleRate u32][channels u8][nameLen u8][name][description]
  * type 4 AUDIO_PACKET:  [4][streamType u8][pts u64][one codec frame]
  * type 5 SCREEN_ACTIVE: [5][streamType u8][active u8]
@@ -32,6 +33,14 @@ object Wire {
     const val AUDIO_CODEC_LPCM: Byte = 3
 
     const val FLAG_KEYFRAME: Byte = 1
+    /** The box held picture frames back from this page just before this one (2026-12-15): the page was behind
+     *  (LagGate), its send queue was full, or it waited for a keyframe after that. The gap before such a frame arose
+     *  between the box and the page, whatever the box's send times say (video.ts). */
+    const val FLAG_AFTER_HOLD: Byte = 2
+
+    /** [frame] (a VIDEO_FRAME) with [flag] set as well, as a copy: one frame goes to every page. */
+    fun withFlag(frame: ByteArray, flag: Byte): ByteArray =
+        frame.copyOf().also { it[2] = (it[2].toInt() or flag.toInt()).toByte() }
 
     fun videoCodecId(codec: VideoCodec): Byte = when (codec) {
         VideoCodec.H264 -> VIDEO_CODEC_H264
@@ -61,12 +70,15 @@ object Wire {
         return buffer.array()
     }
 
-    fun videoFrame(streamType: Int, keyframe: Boolean, naluBytes: ByteArray): ByteArray {
+    /** [sentUs]: when the box passed the frame on, in µs of its own monotonic clock (2026-12-15; 0 before). Only the
+     *  difference between two frames means anything: the page sets the gaps the box saw against the gaps it saw itself,
+     *  which tells a pause of the iPhone from a delay between the box and the car (video.ts, "stallsLink"). */
+    fun videoFrame(streamType: Int, keyframe: Boolean, naluBytes: ByteArray, sentUs: Long = 0L): ByteArray {
         val buffer = ByteBuffer.allocate(11 + naluBytes.size).order(ByteOrder.LITTLE_ENDIAN)
         buffer.put(VIDEO_FRAME)
         buffer.put(streamType.toByte())
         buffer.put(if (keyframe) FLAG_KEYFRAME else 0)
-        buffer.putLong(0L)
+        buffer.putLong(sentUs)
         buffer.put(naluBytes)
         return buffer.array()
     }
