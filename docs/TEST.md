@@ -46,7 +46,7 @@ python3 ../../box/tools/render_settings_states.py out/box-states              # 
 CHROME=/path/to/chromium node scripts/ui-shots.mjs out/ui-shots [viewer|box|twins]  # 特斯拉 773×601、1256×560、1920×1200、手机；twins（1.5.1）量设置面板和盒子设置页的标题栏、分类、第一组是否在同一位置，差半个像素以上即失败
 ```
 
-需要 `playwright-core` 和一个 Chromium；全部本地 mock，不碰盒子和手机。每个形状打印标签/说明字号、行高和有无横向溢出。
+需要 `playwright-core` 和一个 Chromium；全部本地 mock，不碰盒子和手机。每个形状打印标签/说明字号、行高和有无横向溢出。1.8.1 起 773×601 和 1256×560 下标签是 20 px、行高 60 px（此前 24 px、72 px），1920×1200 下仍是 28.8 px、86 px。
 
 ### 画面一个像素对一个像素（2026-12-15，`docs/TESLA.md` 第 8、9 节）
 
@@ -139,6 +139,8 @@ sh -n openwrt/autoplay/files/autoplay.init && sh -n box/scripts/build-bundle.sh
 15. 卡顿记在哪一边（2026-12-15，`docs/TESLA.md` 第 9 节）：开 1 小时以上再下载诊断记录。`viewer stats` 里有卡顿的行应带 `stallsPhone` 或 `stallsLink`，每行都有 `linkMaxMs`。画面一直在动时，`Receive: video` 行的 `ptsMaxMs` 应和同一行的 `readMaxMs` 差不多大（几十到一两百毫秒），总是差得很远，说明包头第 8 到 15 字节不是 iPhone 的时间，这一项作废。`Receive: video` 行有卡顿时带 `stalls`、`srcStalls`、`upStalls`。采样里应有 `ping.car`、`tcp_car`、`wifi`，`peers` 里车机带 `"is":"car"`。
 
 16. 退回（2026-12-15，ADR-26 第 4 点）：没有在盒子上试过。升级到这一版、在车里打开过投屏页之后，若要退回 1.8.0（在线升级自己退回，或者手动装回），退回后 CarPlay 应照常连接，`state/receiver/config.json` 的 `display` 里没有 `realWidthMm`，顶层没有 `windowWidthMm`。
+
+17. 面板的大小（2026-12-15，ADR-26 第 5 点）：CarPlay 开着「设置」或者音乐的列表时点开「AutoPlay」面板，面板里行的字应和 CarPlay 列表的字一样高。用尺子量，面板的标签约 4.4 毫米高，一行约 16 毫米高，左上角的圆按钮约 14 毫米。行、左边的分类和圆按钮在车上是否都好点，坐在驾驶座看字是否够大。「AutoPlay 设置」页面应和面板一样大。「显示调试信息」的字应和 1.8.0 一样大。
 
 技术路径 §八的问题：
 

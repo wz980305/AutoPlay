@@ -7,7 +7,8 @@ categories on the left with the chosen one filled in the tint, one column of gro
 the right; under 760 px the categories become a row of buttons above it, as the panel does. Rows are the panel's
 (receiver/web/src/style.css): a white glyph on a coloured tile, the label, the value in grey, a chevron; no line of
 explanation under a row or a group unless it says what is happening right now. Sizes are the panel's too: one rem is
-clamp(20px, 2.78vmin, 24px), rows 3.6rem, tiles 2rem; phones keep iOS's 17 px.
+clamp(16.667px, 2.3vmin, 24px) (1.8.1: the size of CarPlay's own text in a Tesla's window; clamp(20px, 2.78vmin, 24px)
+before), rows 3.6rem, tiles 2rem; phones keep iOS's 17 px.
 
 Panel and page have the same two sets of colours and show the one CarPlay shows: the CarPlay page links here with
 ?night=1 or 0 (the day/night it asks the iPhone for, which also colours its panel), a browser that came another way
@@ -39,7 +40,7 @@ STYLE = """
 /* Which colours: the theme the CarPlay page handed over (data-theme, set by THEME below) wins; without one the
    browser's own preference decides. */
 :root{@LIGHT@;--on-tint:#fff;--radius:.75rem;--hit:3.6rem;--hit2:3.2rem;--s1:.5rem;--s2:.75rem;--s3:1rem;--s4:1.5rem;--s5:2rem;--bar:4.75rem;
-font-size:clamp(20px,2.78vmin,24px)}
+font-size:clamp(16.667px,2.3vmin,24px)}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){@DARK@}}
 :root[data-theme=dark]{@DARK@}
 @media (max-width:480px){:root{font-size:17px;--hit:3rem;--hit2:2.7rem;--bar:4.2rem}}

@@ -716,6 +716,9 @@ console.log(JSON.stringify({before, after: attrs['data-theme'], from: attrs['dat
         # one root size down to 480 px, another below, and the touch targets and the bar that go with it
         size = r":root\{[^}]*font-size:(clamp\([^;}]*\))[;}]"
         self.assertEqual(one(size, theirs), one(size, mine))
+        # 1.8.1 (the owner, 2026-12-15): both a sixth smaller in a Tesla's window, where one rem is now 16.667 px, so
+        # that a row's label (1.2rem, 20 px) is as tall as CarPlay's own list text; rows (3.6rem) are 60 px.
+        self.assertEqual(one(size, mine), "clamp(16.667px,2.3vmin,24px)")
         self.assertEqual(phone(theirs, ("font-size", "--hit-primary", "--hit-secondary", "--bar")), phone(mine, ("font-size", "--hit", "--hit2", "--bar")))
         self.assertNotIn("@media(max-width:760px){:root", theirs)
         self.assertNotIn("@media(max-width:760px){:root", mine)
