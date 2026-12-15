@@ -766,7 +766,7 @@ function updateHud() {
     language === 'zh'));
   hudFrames = 0; hudBytes = 0; hudStart = now; hudFixes = 0;
 }
-/** One row a line; a figure that says how well things go is green, yellow or red (debug-hud.ts). */
+/** One row a line; a middling figure is yellow, a bad one red, the rest white (debug-hud.ts). */
 function drawHud(lines: { text: string; level?: string }[]) {
   hud.textContent = '';
   for (const line of lines) {
