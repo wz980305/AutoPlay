@@ -35,6 +35,11 @@ jobs:
         with: { python-version: '3.12' }
       - uses: actions/setup-node@v4
         with: { node-version: '22', cache: npm, cache-dependency-path: receiver/web/package-lock.json }
+      # Nothing personal or secret in what is tracked (2026-12-15): a MAC address, an e-mail address, a phone number,
+      # a serial, a home path or a private key stops the job. Only the kind, the file and the line are printed, the
+      # match itself is masked. Addresses for tests come from the sample ranges the script allows.
+      - name: nothing personal or secret in the tracked files
+        run: python3 box/scripts/scan-sensitive.py --blocking
       - name: box, OpenWrt install script and F50 tool tests
         run: |
           (cd box && python3 -m unittest discover -s tests/onecloud)

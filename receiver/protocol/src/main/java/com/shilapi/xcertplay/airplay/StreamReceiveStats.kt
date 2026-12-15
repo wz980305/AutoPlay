@@ -21,6 +21,18 @@ internal class StreamReceiveStats(
      *  did not make (still screen, a pause); one it does not have is a frame that came late (2026-12-15). */
     private var lastFrameTime = 0L
     private var maxFrameStepUs = -1L
+    /** Freezes as the page counts them (a gap of over 250 ms with frames flowing before and after it), seen where the
+     *  stream enters the box, and for each whether the iPhone's own times have the gap ("src": it made no frame) or
+     *  not ("up": the frame was made in time and came late, the iPhone's Wi-Fi to the box). The window's two maxima
+     *  above cannot tell one freeze from a still screen in the same five seconds; this can (review 2026-12-15). */
+    private var lastFrameAtNs = 0L
+    private var gapsNs = longArrayOf(Long.MAX_VALUE, Long.MAX_VALUE)
+    private var heldStepUs = -1L
+    private var stalls = 0
+    private var sourceStalls = 0
+    private var uplinkStalls = 0
+    private var sourceMaxMs = 0L
+    private var uplinkMaxMs = 0L
 
     fun reading() { readStart = nowNs() }
 
@@ -39,14 +51,31 @@ internal class StreamReceiveStats(
         }
     }
 
-    /** One video frame's time in the sender's clock ([ntp], 32.32 fixed point; 0 or a step back is ignored). */
+    /** One video frame, just received ([received] was called for it): its time in the sender's clock ([ntp], 32.32
+     *  fixed point; 0 or a step back is ignored). */
     fun frameTime(ntp: Long) {
         val last = lastFrameTime
+        var stepUs = -1L
         if (ntp != 0L && last != 0L && java.lang.Long.compareUnsigned(ntp, last) > 0) {
             val step = ntpToMicros(ntp - last)
-            if (step < 60_000_000L) maxFrameStepUs = maxOf(maxFrameStepUs, step)
+            if (step < 60_000_000L) { stepUs = step; maxFrameStepUs = maxOf(maxFrameStepUs, step) }
         }
         if (ntp != 0L) lastFrameTime = ntp
+        // The freeze rule of the page (video.ts pushFrame), on the times the frames reached the box.
+        val gapNs = if (lastFrameAtNs != 0L) processingStart - lastFrameAtNs else Long.MAX_VALUE
+        lastFrameAtNs = processingStart
+        val (beforeNs, heldNs) = gapsNs
+        if (beforeNs < FLOWING_NS && heldNs > FREEZE_NS && heldNs != Long.MAX_VALUE && gapNs < FLOWING_NS) {
+            stalls++
+            val heldMs = heldNs / 1_000_000
+            if (heldStepUs >= 0) {
+                // The iPhone's times have at least half of it: it made no frame. Otherwise the frame came late.
+                if (heldStepUs * 1000 >= heldNs / 2) { sourceStalls++; sourceMaxMs = maxOf(sourceMaxMs, heldMs) }
+                else { uplinkStalls++; uplinkMaxMs = maxOf(uplinkMaxMs, (heldNs - heldStepUs * 1000 + 500_000) / 1_000_000) }
+            }
+        }
+        gapsNs = longArrayOf(heldNs, gapNs)
+        heldStepUs = stepUs
     }
 
     fun processed() {
@@ -57,7 +86,8 @@ internal class StreamReceiveStats(
     fun flush(ended: Boolean = false) {
         val now = nowNs()
         if (!ended && now - windowStart < 5_000_000_000L) return
-        val frameStep = if (maxFrameStepUs >= 0) " ptsMaxMs=${(maxFrameStepUs + 500) / 1000}" else ""
+        val frameStep = (if (maxFrameStepUs >= 0) " ptsMaxMs=${(maxFrameStepUs + 500) / 1000}" else "") +
+            (if (stalls > 0) " stalls=$stalls srcStalls=$sourceStalls upStalls=$uplinkStalls srcMaxMs=$sourceMaxMs upMaxMs=$uplinkMaxMs" else "")
         runCatching { report("Receive: $label packets=$packets bytes=$bytes readMaxMs=${maxReadNs / 1_000_000} " +
             "processMaxUs=${maxProcessNs / 1000} seqForwardGaps=$forwardGapPackets " +
             "lateOrDuplicate=$lateOrDuplicate ended=$ended$frameStep") }
@@ -69,9 +99,12 @@ internal class StreamReceiveStats(
         forwardGapPackets = 0
         lateOrDuplicate = 0
         maxFrameStepUs = -1L
+        stalls = 0; sourceStalls = 0; uplinkStalls = 0; sourceMaxMs = 0; uplinkMaxMs = 0
     }
 
     private companion object {
+        const val FLOWING_NS = 60_000_000L
+        const val FREEZE_NS = 250_000_000L
         /** A 32.32 fixed-point interval (seconds, fraction) in µs. */
         fun ntpToMicros(value: Long): Long = (value ushr 32) * 1_000_000L + ((value and 0xffffffffL) * 1_000_000L ushr 32)
     }

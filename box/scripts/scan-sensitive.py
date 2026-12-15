@@ -4,6 +4,7 @@
 Usage:
   python3 scripts/scan-sensitive.py [PATH ...]        # default: every git-tracked file
   python3 scripts/scan-sensitive.py --summary          # counts per file and category
+  python3 scripts/scan-sensitive.py --blocking         # only what fails the scan (the CI's step)
 Exit status 1 when any BLOCKING finding remains (review-only categories never fail),
 so the open-source exporter can gate on it.
 Only the category, file, line and a masked excerpt are printed, never the full match.
@@ -53,6 +54,8 @@ if TERMS_FILE.is_file():
             RULES.append((category.strip(), re.compile(pattern.strip(), re.I)))
 
 
+KOTLIN_LABEL = re.compile(r"(?:this|super|return|break|continue)@[A-Za-z_]")
+
 # Review-only: legitimate in public code/docs but worth a human look before publishing.
 REVIEW_ONLY = {"lan-ip", "identity-file-mention", "hex32-review", "third-party-identity", "vendor-firmware"}
 
@@ -66,7 +69,14 @@ def mask(text):
     return text if len(text) <= 4 else text[:2] + "…" + text[-2:]
 
 
+# A tracked file that is identity material by its name is a finding by itself: such files are binary, and binary
+# files are not read (review 2026-12-15; .gitignore names them too).
+IDENTITY_FILE = re.compile(r"\.(pk8|p7b)$|(^|/)offline-mfi/", re.I)
+
+
 def scan(path):
+    if IDENTITY_FILE.search(path.as_posix()):
+        return [("identity-file", 0, path.name)]
     try:
         data = path.read_bytes()
     except OSError:
@@ -81,6 +91,9 @@ def scan(path):
                 mac = value.upper().replace("-", ":")
                 if name == "mac-address" and (mac in ALLOWED_MACS or mac.startswith((EXAMPLE_MAC_PREFIX, *DOC_MAC_PREFIXES))):
                     continue
+                # Kotlin's qualified this and labelled returns (this@Connection.cause, return@forEach.x) are no address.
+                if name == "email" and KOTLIN_LABEL.match(value):
+                    continue
                 findings.append((name, number, value))
     return findings
 
@@ -89,6 +102,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("paths", nargs="*", type=Path)
     parser.add_argument("--summary", action="store_true")
+    parser.add_argument("--blocking", action="store_true", help="print only the findings that fail the scan")
     args = parser.parse_args()
     files = []
     for p in args.paths or tracked():
@@ -100,7 +114,7 @@ def main():
             total += 1
             blocking += name not in REVIEW_ONLY
             per_file[str(path)][name] += 1
-            if not args.summary:
+            if not args.summary and not (args.blocking and name in REVIEW_ONLY):
                 print(f"{name}\t{path}:{number}\t{mask(value)}")
     if args.summary:
         for path, counts in sorted(per_file.items()):

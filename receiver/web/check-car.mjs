@@ -479,11 +479,37 @@ console.log('View areas: shapes learned once, switched without reconnecting.');
 { // Debug overlay (2026-10-16; two lines since 1.3.0, the page plays no sound): nothing for no picture yet.
   const {hudLines}=await load('debug-hud');
   const sample={width:1280,height:846,fps:29.6,hevc:false,videoKbps:2412,decodeMs:63.4,queue:1,rttMs:41.2};
-  assert.deepEqual(hudLines(sample,true),['1280×846 · 30 fps · H.264 · 2.4 Mbps','解码 63 ms · 队列 1 · 往返 41 ms']);
-  assert.deepEqual(hudLines({...sample,width:0,hevc:null,rttMs:-1},false),['No picture yet','Decode 63 ms · Queue 1 · RTT –']);
+  const text=lines=>lines.map(line=>line.text);
+  // One fact a line, each with its name (2026-12-15, the owner's sample of another app's overlay): nothing joins two
+  // facts, so no middle dot, comma or dash can come back between them.
+  assert.deepEqual(hudLines(sample,true),[{text:'1280×846 H.264'},{text:'30 fps'},{text:'2.4 Mbps'},{text:'解码 63 ms',warn:true},{text:'队列 1'},{text:'往返 41 ms'}]);
+  assert.deepEqual(text(hudLines({...sample,width:0,hevc:null,rttMs:-1},false)),['No picture yet','Round trip none']);
+  assert.deepEqual(text(hudLines({...sample,width:0,rttMs:-1},true)),['尚无画面','往返 无']);
+  // Whether the picture is pixel for pixel, and the width CarPlay was told, to be checked in the car.
+  assert.deepEqual(text(hudLines({...sample,width:1184,height:920,hevc:true,shown:{exact:true,boxW:1183,boxH:920},widthMm:205},true)).slice(0,3),['1184×920 H.265','点对点','屏宽 205 mm']);
+  assert.deepEqual(text(hudLines({...sample,width:1184,height:920,hevc:true,shown:{exact:true,boxW:1183,boxH:920},widthMm:205},false)).slice(0,3),['1184×920 H.265','Pixel for pixel','Width 205 mm']);
+  assert.deepEqual(hudLines({...sample,width:774,height:602,shown:{exact:false,boxW:1183,boxH:920}},true)[1],{text:'缩放到 1183×920',warn:true},'a scaled picture is not the window\'s own pixels');
+  assert.equal(hudLines({...sample,width:774,height:602,shown:{exact:false,boxW:1183,boxH:920}},false)[1].text,'Scaled to 1183×920');
+  // Orange only where the program already has a limit: decode over 40 ms (the page's "slow decoder"), 8 frames
+  // waiting (where it skips to a keyframe), a round trip of 150 ms (where the box stops calling a page prompt). The
+  // frame rate has none: a still screen brings one frame a second.
+  { const warned=s=>hudLines({...sample,...s},true).filter(line=>line.warn).map(line=>line.text);
+    assert.deepEqual(warned({decodeMs:1.3,fps:1,videoKbps:3}),[],'a healthy page, still screen: nothing orange');
+    assert.deepEqual(warned({decodeMs:40}),[]);assert.deepEqual(warned({decodeMs:40.6}),['解码 41 ms']);
+    assert.deepEqual(warned({decodeMs:1,queue:7}),[]);assert.deepEqual(warned({decodeMs:1,queue:8}),['队列 8']);
+    assert.deepEqual(warned({decodeMs:1,rttMs:149}),[]);assert.deepEqual(warned({decodeMs:1,rttMs:150}),['往返 150 ms']);
+    assert.deepEqual(warned({decodeMs:1,rttMs:-1}),[],'no round trip yet is not a late one'); }
+  // No middle dot joins phrases anywhere on this page (ADR-22 point 7: the owner reads them as machine-made). The
+  // panel's texts lost them in 1.6.0; this overlay kept its own until 2026-12-15, so the page's sources are held whole.
+  for (const lines of [hudLines({...sample,shown:{exact:true,boxW:1,boxH:1},widthMm:205,location:{perSecond:1,kmh:43.4,datum:'GCJ-02 自动'}},true),
+                       hudLines({...sample,shown:{exact:false,boxW:1,boxH:1},rttMs:-1,location:{perSecond:1,kmh:null}},false)])
+    for (const line of lines) assert.doesNotMatch(line.text,/[·•∙‧・，,;；|]|–|—/,line.text);
+  { const { readdirSync } = await import('node:fs');
+    const sources=[...readdirSync(new URL('./src/',import.meta.url)).map(name=>`./src/${name}`),'./index.html'];
+    for (const file of sources) assert.doesNotMatch(readFileSync(new URL(file,import.meta.url),'utf8'),/[·•∙‧・]/,`${file}: a middle dot`); }
   // 1.5.0: the car-location line says which datum the box applies, so "automatic" can be checked in the car.
-  assert.equal(hudLines({...sample,location:{perSecond:1,kmh:43.4,datum:'GCJ-02 自动'}},true)[2],'车辆定位 1.0/s · 43 km/h · GCJ-02 自动');
-  assert.equal(hudLines({...sample,location:{perSecond:0.5,kmh:null}},false)[2],'Car location 0.5/s');
+  assert.deepEqual(text(hudLines({...sample,location:{perSecond:1,kmh:43.4,datum:'GCJ-02 自动'}},true)).slice(-3),['车辆定位 1.0/s','43 km/h','GCJ-02 自动']);
+  assert.equal(text(hudLines({...sample,location:{perSecond:0.5,kmh:null}},false)).at(-1),'Car location 0.5/s','no speed, no datum: one line');
 }
 
 { // Compatible display (2026-10-17): a Tesla on Chrome 113 decoded at full rate and showed nothing with the

@@ -60,15 +60,15 @@ class ViewAreaTest {
         display.update(1184, 920, 60, 100, false, realWidthMm = 205)
         assertTrue(display.sameStream(1184, 920, 60, 100, false, emptyList(), 205))
         assertTrue("an older page leaves it as it is", display.sameStream(1184, 920, 60, 100, false, emptyList()))
-        assertEquals(DisplayPrefs(1184, 920, 60, 100, false, realWidthMm = 205), display.forNextStart())
+        assertEquals(DisplayPrefs(1184, 920, 60, 100, false), display.forNextStart())
+        assertEquals(205, display.widthForNextStart())
 
         val request = Json.decodeFromString(DisplayRequest.serializer(), """{"width":1184,"height":920,"realWidthMm":205}""")
         assertEquals(205, request.realWidthMm)
         assertNull("an older page sends none", Json.decodeFromString(DisplayRequest.serializer(), """{"width":1280,"height":720}""").realWidthMm)
-        val json = Json { encodeDefaults = true }
-        val prefs = DisplayPrefs(1184, 920, 60, 100, false, realWidthMm = 205)
-        assertEquals(prefs, json.decodeFromString(DisplayPrefs.serializer(), json.encodeToString(DisplayPrefs.serializer(), prefs)))
         display.defer(DisplayRequest(1184, 920, 60, 85, defer = true, realWidthMm = 199))
+        assertEquals("a waiting change is saved with its own width", 199, display.widthForNextStart())
+        assertEquals("the running session keeps its own", 205, display.realWidthMm)
         assertTrue(display.applyPending())
         assertEquals("a waiting change brings its width", 239, display.physicalWidthMm())
     }

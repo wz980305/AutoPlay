@@ -73,8 +73,11 @@ class DisplayState(width: Int, height: Int, fps: Int, uiScale: Int, hevc: Boolea
      */
     fun forNextStart(): DisplayPrefs = pending?.let {
         DisplayPrefs(it.width, it.height, it.fps, CarPlayUiScale.sanitize(it.uiScale), it.hevc,
-            it.areas.takeIf { areas -> areas.size > 1 } ?: emptyList(), it.area, realMm(it.realWidthMm))
-    } ?: DisplayPrefs(width, height, fps, uiScale, hevc, areas, area, realWidthMm)
+            it.areas.takeIf { areas -> areas.size > 1 } ?: emptyList(), it.area)
+    } ?: DisplayPrefs(width, height, fps, uiScale, hevc, areas, area)
+
+    /** The window's real width that goes with [forNextStart] (kept beside it in config.json, PersistentConfig). */
+    fun widthForNextStart(): Int? = pending?.let { realMm(it.realWidthMm) } ?: realWidthMm
 
     /** Takes up the pending change, if any; true when the display changed. */
     fun applyPending(): Boolean {

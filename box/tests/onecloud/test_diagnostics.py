@@ -116,10 +116,10 @@ class DiagLogTests(unittest.TestCase):
     def test_addresses_and_the_hotspots_name_stay_out(self):
         # 2026-12-05: every "wireless bootstrap" line brought the iPhone's and the box's whole Bluetooth addresses and
         # the Wi-Fi's name into the download, which the Wi-Fi records of 1.7.1 already left out (1.7.2).
-        line = ('984 [wireless-bootstrap] INFO wireless - wireless bootstrap: iPhone=02:00:00:00:10:01 '
-                'hostBt=02:00:00:00:20:02 wifi=My Car Wi-Fi ch=149')
+        line = ('984 [wireless-bootstrap] INFO wireless - wireless bootstrap: iPhone=02:00:00:00:00:11 '
+                'hostBt=02:00:00:00:00:22 wifi=My Car Wi-Fi ch=149')
         self.assertEqual(diagnostics.keep([line]), ['984 [wireless-bootstrap] INFO wireless - wireless bootstrap: '
-                                                    'iPhone=..10:01 hostBt=..20:02 wifi=- ch=149'])
+                                                    'iPhone=..00:11 hostBt=..00:22 wifi=- ch=149'])
 
     def test_a_warning_brings_the_exception_written_under_it(self):
         # 2026-12-01 and 2026-12-05: "TLS handshake failed:" and nothing more; the cause was on the next lines (1.7.2).
@@ -597,8 +597,26 @@ class CarLinkTests(unittest.TestCase):
                     stopped.wait(0.02)
                 stopped.set()
             sample = [json.loads(line) for line in log.text().splitlines()][1]
+            # The same car on the Wi-Fi with no connection to the box (the page closed).
+            idle_log, again = diagnostics.DiagLog(Path(tmp) / 'diag-idle'), threading.Event()
+            with patch('diagnostics.ping_targets', return_value={'phone': '192.0.2.150'}), \
+                    patch('diagnostics.ping_stats', side_effect=lambda address: {'avg': 2.0 if address.endswith('160') else 9.0}), \
+                    patch('diagnostics.tcp_stats', side_effect=lambda address: {'n': 0}), \
+                    patch('diagnostics.wifi_counters', return_value={}), \
+                    patch('diagnostics.StationEvents.look'):
+                diagnostics.start(again, idle_log, receiver, Platform(), {'mode': 'ap'}, interval=0.05, state=Path(tmp),
+                                  program=program)
+                for _ in range(100):
+                    if len(idle_log.text().splitlines()) >= 2:
+                        break
+                    again.wait(0.02)
+                again.set()
+            idle = [json.loads(line) for line in idle_log.text().splitlines()][1]
         self.assertEqual(sample['ping'], {'phone': {'avg': 9.0}, 'car': {'avg': 2.0}})
         self.assertEqual(sample['tcp_car'], {'n': 1, 'tx': 1448})
+        self.assertEqual(idle['ping'], {'phone': {'avg': 9.0}}, 'a car without the page open is not pinged')
+        self.assertEqual(idle['tcp_car'], {'n': 0})
+        self.assertEqual([peer.get('is') for peer in idle['peers']], ['phone', 'car'])
         self.assertEqual(sample['tcp'], {'n': 1, 'tx': 0})
         self.assertEqual([peer.get('is') for peer in sample['peers']], ['phone', 'car'])
         self.assertEqual(sample['wifi'], {'tx': 1200, 'tx_err': 3})

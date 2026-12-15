@@ -71,6 +71,8 @@ try { localStorage.removeItem('f50-allow-2560'); } catch { /* Nothing to drop. *
 /** The window's size in device pixels as the browser lays it out (2026-12-15; null until measured or where the browser
  *  cannot say): the stream is made this size, so each of its pixels is one of the screen's (exactResolution). */
 let deviceBox: Area | null = null;
+/** Whether the picture is laid out one stream pixel per device pixel now (fit): for the box's log and the debug overlay. */
+let shownExact = false;
 /** The window's width on the screen in mm (2026-12-15). A Tesla's CSS pixel is 1/96 inch: 1.53 device pixels at
  *  147 ppi (Model 3 Highland, Model Y); a 2022 Model 3's 15-inch screen at 151 ppi is 2.7 % smaller. CarPlay is told
  *  this width (DisplayState.physicalWidthMm on the box), so it draws at its own size in any window. */
@@ -187,6 +189,7 @@ function fit() {
   surface.style.width = `${size.width}px`; surface.style.height = `${size.height}px`;
   screen.classList.toggle('area', !!area);
   screen.classList.toggle('exact', exact);
+  shownExact = exact;
 }
 /** Every notice on this page is a capsule (capsule.ts, 1.6.2). The decoder's own words go to the box's log (viewer
  *  stats ev 17), not on the screen. */
@@ -568,7 +571,13 @@ function viewport(): Record<string, number> {
   const v = window.visualViewport, d = window.screen;
   return { build:BUILD, iw:window.innerWidth, ih:window.innerHeight, vw:Math.round(v?.width ?? -1), vh:Math.round(v?.height ?? -1),
     vt:Math.round(v?.offsetTop ?? -1), sw:d.width, sh:d.height, sah:d.availHeight, oh:window.outerHeight,
-    dpr:Math.round(window.devicePixelRatio*100) };
+    dpr:Math.round(window.devicePixelRatio*100), dprK:Math.round(window.devicePixelRatio*1000), ...boxStats() };
+}
+/** The window in device pixels as the browser lays it out, and whether the picture is shown pixel for pixel
+ *  (2026-12-15): the page's size choice rests on this box, which the reports before only let one infer from a pixel
+ *  ratio rounded to two places (1.53 x 773 CSS px is 1183, 1.529 x 773 is 1182). */
+function boxStats(): Record<string, number> {
+  return { ...(deviceBox ? { boxW: deviceBox.width, boxH: deviceBox.height } : {}), exact: shownExact ? 1 : 0 };
 }
 // ev 5: the window changed size (debounced), with what the browser says of it.
 let resizeTimer = 0;
@@ -669,7 +678,7 @@ window.setInterval(()=>{
   const now=performance.now(),seconds=Math.max(1,(now-reportStart)/1000),stalls=video.takeStalls();
   send({type:'stats',stats:{fps:reportFrames/seconds,decodeMs:video.decodeLatencyMs,queue:video.decodeQueueSize,
     kbps:reportBytes*8/1000/seconds,hidden:document.hidden?1:0,
-    width:canvas.width,height:canvas.height,...(touchCount?{touchMs:touchSum/touchCount,touches:touchCount}:{}),
+    width:canvas.width,height:canvas.height,...boxStats(),...(touchCount?{touchMs:touchSum/touchCount,touches:touchCount}:{}),
     ...startupStats(),chrome:chromeMajor,compat:compatDisplay?1:0,desync:video.desynchronized,build:BUILD,webView,teslaMode:TESLA?1:0,...(revived?{revived}:{}),fastDecoder:fastDecoder()?1:0,hevcDecodes:hevcDecodes?1:0,hevc:display?.hevc?1:0,...stalls,...lag.take(performance.now()),...locationFeed.take(),...sunStats(),...(locationFeed.enabled?{locGcj:datumInUse()==='gcj02'?1:0,locAuto:datumSelect.value==='auto'?1:0}:{})}});
   judgeDecoder(video.decodeLatencyMs, reportFrames/seconds);
   if (active) judgeFrameRate(stalls.caughtUp);
@@ -746,13 +755,25 @@ locationSwitch.onchange = () => { void setLocation(locationSwitch.checked, datum
 datumSelect.onchange = () => { void setLocation(true, datumSelect.value, true); };
 function updateHud() {
   const now = performance.now(), seconds = Math.max(0.25, (now - hudStart) / 1000);
-  if (!hud.hidden) hud.textContent = hudLines({ width: painted ? canvas.width : 0, height: canvas.height, fps: hudFrames / seconds,
+  if (!hud.hidden) drawHud(hudLines({ width: painted ? canvas.width : 0, height: canvas.height, fps: hudFrames / seconds,
     hevc: display ? display.hevc : null, videoKbps: hudBytes * 8 / 1000 / seconds, decodeMs: video.decodeLatencyMs,
     queue: video.decodeQueueSize, rttMs: lag.last,
+    ...(painted && deviceBox ? { shown: { exact: shownExact, boxW: deviceBox.width, boxH: deviceBox.height } } : {}),
+    ...(display?.widthMm ? { widthMm: display.widthMm } : {}),
     ...(locationFeed.enabled ? { location: { perSecond: hudFixes / seconds, kmh: lastFix?.speed === undefined ? null : lastFix.speed * 3.6,
       datum: `${DATUM_NAME[datumInUse()]}${datumSelect.value === 'auto' ? (language === 'zh' ? ' 自动' : ' auto') : ''}` } } : {}) },
-    language === 'zh').join('\n');
+    language === 'zh'));
   hudFrames = 0; hudBytes = 0; hudStart = now; hudFixes = 0;
+}
+/** One row a line; a row that needs a look is orange (debug-hud.ts). */
+function drawHud(lines: { text: string; warn?: boolean }[]) {
+  hud.textContent = '';
+  for (const line of lines) {
+    const row = document.createElement('div');
+    row.textContent = line.text;
+    if (line.warn) row.className = 'warn';
+    hud.append(row);
+  }
 }
 window.setInterval(updateHud, 1000);
 render();fit();if(token) connection.connect();
