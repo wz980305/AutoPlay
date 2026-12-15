@@ -85,6 +85,8 @@ export class VideoPlayer {
    *  was behind (afterHold). A freeze is counted on the side that holds most of it; the largest share of each side is
    *  kept too. linkMaxMs: the most the box-to-page path delayed one frame over the one before it. */
   private split = VideoPlayer.noSplit();
+  /** When each freeze of the last minute was counted, for the debug overlay (freezesWithin). */
+  private freezeAt: number[] = [];
   private lastSentUs = 0;
   private lastBoxGaps = [NaN, NaN];
   private skipping = false;
@@ -92,6 +94,11 @@ export class VideoPlayer {
   private static noStalls() { return { stalls: 0, stallMaxMs: 0, slowFrames: 0, paintMaxMs: 0, skipped: 0, caughtUp: 0 }; }
   private static noSplit() { return { stallsPhone: 0, stallsLink: 0, stallPhoneMs: 0, stallLinkMs: 0, linkMaxMs: -1 }; }
   /** The report's counts; the freezes' sides only when a freeze had them, linkMaxMs only from a box that times frames. */
+  /** How many freezes (as the report counts them) the last `ms` had. */
+  freezesWithin(ms: number, now = performance.now()): number {
+    while (this.freezeAt.length && now - this.freezeAt[0] > ms) this.freezeAt.shift();
+    return this.freezeAt.length;
+  }
   takeStalls() {
     const stall = this.stall, split = this.split;
     this.stall = VideoPlayer.noStalls(); this.split = VideoPlayer.noSplit();
@@ -216,6 +223,7 @@ export class VideoPlayer {
     const [before, held] = this.lastGaps, heldAtBox = this.lastBoxGaps[1];
     if (before < 60 && held > 250 && gap < 60) {
       this.stall.stalls++; this.stall.stallMaxMs = Math.max(this.stall.stallMaxMs, Math.round(held));
+      this.freezeAt.push(now); if (this.freezeAt.length > 120) this.freezeAt.shift();
       if (!Number.isNaN(heldAtBox)) {
         const link = Math.max(0, held - heldAtBox), split = this.split;
         if (link > held / 2) split.stallsLink++; else split.stallsPhone++;
