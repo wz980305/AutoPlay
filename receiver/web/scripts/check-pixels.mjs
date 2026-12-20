@@ -68,8 +68,8 @@ async function windowed(dsf, w, h, want) {
 function wireConfig(width, height) {
   const b = Buffer.alloc(11); b[0] = 1; b[1] = 110; b[2] = 1; b.writeUInt32LE(width, 3); b.writeUInt32LE(height, 7); return b;
 }
-function wireFrame(keyframe, sentUs, afterHold = false) {
-  const b = Buffer.alloc(11 + 64); b[0] = 2; b[1] = 110; b[2] = (keyframe ? 1 : 0) | (afterHold ? 2 : 0);
+function wireFrame(keyframe, sentUs, afterHold = false, afterPause = false) {
+  const b = Buffer.alloc(11 + 64); b[0] = 2; b[1] = 110; b[2] = (keyframe ? 1 : 0) | (afterHold ? 2 : 0) | (afterPause ? 4 : 0);
   b.writeBigUInt64LE(BigInt(Math.round(sentUs)), 3); b.fill(7, 11); return b;
 }
 
@@ -124,7 +124,7 @@ async function open({ w, h, dsf, want, fast, display }) {
   function run() {
     box.timer = setInterval(() => {
       box.sentUs += FRAME_MS * 1000;
-      const frame = wireFrame(box.needKey, box.sentUs); box.needKey = false;
+      const frame = wireFrame(box.needKey, box.sentUs, false, box.pauseNext); box.needKey = false; box.pauseNext = false;
       // The link holding frames back: the box sent them on time, they arrive together afterwards.
       if (box.lateMs > 0) { box.lateMs -= FRAME_MS; box.queue.push(frame); return; }
       for (const late of box.queue.splice(0)) binary(late);
@@ -132,8 +132,9 @@ async function open({ w, h, dsf, want, fast, display }) {
     }, FRAME_MS);
   }
   function startStream() { stopStream(); box.needKey = true; binary(wireConfig(box.display.width, box.display.height)); run(); }
-  /** The iPhone makes no frame for `ms`: the box has nothing to pass on, and its clock runs on. */
-  async function phonePause(ms) { stopStream(); await sleep(ms); box.sentUs += ms * 1000; run(); }
+  /** Nothing reaches the box for `ms`, and its clock runs on. `own`: the iPhone made nothing new (its own frame times
+   *  have the gap), which the box says on the next frame (1.8.2); otherwise the frames were made and came late. */
+  async function phonePause(ms, own = true) { stopStream(); await sleep(ms); box.sentUs += ms * 1000; box.pauseNext = own; run(); }
   /** The link from the box to the page holds frames back for `ms`. */
   function linkHold(ms) { box.lateMs = ms; }
   const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -229,18 +230,24 @@ const note = (name, value) => { results.push([name, value]); console.log(`  ${na
     assert.ok(Math.abs(points[i][0] - x * 1.53) < 0.75 && Math.abs(points[i][1] - y * 1.53) < 0.75, `touch ${i} lands under the finger`);
   }
 
-  // Freezes: the iPhone pauses 330 ms (the box's own times have the gap), then the link holds frames back 330 ms
-  // (the box sent on time, they arrive together).
+  // Freezes (1.8.2): the iPhone makes nothing new for 330 ms (the box says so on the next frame: no freeze), then its
+  // frames reach the box 330 ms late (a freeze on the iPhone's side), then the link holds frames back 330 ms (the box
+  // sent on time, they arrive together). A report covers ten seconds: the three may fall in two of them.
   t.box.sent.length = 0; await sleep(700);
   await t.phonePause(330); await sleep(900);
+  await t.phonePause(330, false); await sleep(900);
   t.linkHold(330); await sleep(1200);
-  const report = await until('a report with the freezes', () => t.box.sent.find(m => m.type === 'stats' && m.stats?.stalls >= 2), 14000);
-  const s = report.stats;
-  note('the page\'s report', { width: s.width, height: s.height, stalls: s.stalls, stallMaxMs: s.stallMaxMs, stallsPhone: s.stallsPhone, stallPhoneMs: s.stallPhoneMs, stallsLink: s.stallsLink, stallLinkMs: s.stallLinkMs, linkMaxMs: s.linkMaxMs, exact: s.exact, boxW: s.boxW, boxH: s.boxH });
+  const reports = () => t.box.sent.filter(m => m.type === 'stats' && m.stats?.fps !== undefined).map(m => m.stats);
+  const total = key => reports().reduce((sum, r) => sum + (r[key] ?? 0), 0), most = key => Math.max(0, ...reports().map(r => r[key] ?? 0));
+  await until('reports with the freezes', () => total('stalls') >= 2 && total('pauses') >= 1, 24000);
+  const s = { ...reports().at(-1), stalls: total('stalls'), stallsPhone: total('stallsPhone'), stallsLink: total('stallsLink'), pauses: total('pauses'),
+    stallPhoneMs: most('stallPhoneMs'), stallLinkMs: most('stallLinkMs'), pauseMaxMs: most('pauseMaxMs'), stopped: total('stopped') };
+  note('the page\'s report', { width: s.width, height: s.height, stalls: s.stalls, stallMaxMs: s.stallMaxMs, stallsPhone: s.stallsPhone, stallPhoneMs: s.stallPhoneMs, stallsLink: s.stallsLink, stallLinkMs: s.stallLinkMs, pauses: s.pauses, pauseMaxMs: s.pauseMaxMs, linkMaxMs: s.linkMaxMs, exact: s.exact, boxW: s.boxW, boxH: s.boxH });
   assert.deepEqual([s.width, s.height], [1184, 920]);
   assert.deepEqual([s.boxW, s.boxH, s.exact], [1183, 920, 1], 'the report says what the window is and that the picture is pixel for pixel');
-  assert.deepEqual([s.stalls, s.stallsPhone, s.stallsLink], [2, 1, 1], 'one freeze on each side');
+  assert.deepEqual([s.stalls, s.stallsPhone, s.stallsLink, s.pauses, s.stopped], [2, 1, 1, 1, 0], 'one freeze on each side; the iPhone\'s own pause is none');
   assert.ok(s.stallPhoneMs > 280 && s.stallPhoneMs < 480 && s.stallLinkMs > 250 && s.stallLinkMs < 480, 'each about 330 ms');
+  assert.ok(s.pauseMaxMs > 280 && s.pauseMaxMs < 480, 'the pause about 330 ms');
   assert.deepEqual(t.errors, [], 'no script error');
   await t.close();
 }
@@ -287,4 +294,4 @@ for (const [w, h, dsf] of [[1256, 706, 1.53], [1280, 720, 1], [1000, 640, 1.25],
 }
 
 server.close(); server.closeAllConnections?.();
-console.log(`Pixel check passed: ${results.length} measurements; the Tesla window shows the stream one pixel per device pixel, touches land under the finger, freezes are counted on their side.`);
+console.log(`Pixel check passed: ${results.length} measurements; the Tesla window shows the stream one pixel per device pixel, touches land under the finger, freezes are counted on their side and the iPhone's own pauses are not.`);

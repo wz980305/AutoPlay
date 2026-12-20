@@ -714,11 +714,16 @@ console.log(JSON.stringify({before, after: attrs['data-theme'], from: attrs['dat
             rules = dict(part.split(":", 1) for part in one(r"@media\(max-width:480px\)\{:root\{([^}]*)\}", text).strip(";").split(";"))
             return [rules[name] for name in names]
         # one root size down to 480 px, another below, and the touch targets and the bar that go with it
-        size = r":root\{[^}]*font-size:(clamp\([^;}]*\))[;}]"
+        size = r":root\{[^}]*font-size:calc\((clamp\([^;}]*?\))\*var\(--content-scale[,1]*\)\)[;}]"
         self.assertEqual(one(size, theirs), one(size, mine))
         # 1.8.1 (the owner, 2026-12-15): both a sixth smaller in a Tesla's window, where one rem is now 16.667 px, so
         # that a row's label (1.2rem, 20 px) is as tall as CarPlay's own list text; rows (3.6rem) are 60 px.
         self.assertEqual(one(size, mine), "clamp(16.667px,2.3vmin,24px)")
+        # 1.8.2 (the owner, 2026-12-20): both times the 「CarPlay 内容大小」 in use, the panel from the box's value, this
+        # page from the panel's link (size=, VISIT), with the same factors: 1/1.2 at 小, 1.25 at 大.
+        self.assertIn('v[4]==="85"?1/1.2:v[4]==="115"?1.25:0', ui.VISIT)
+        fit = (sheet.parent / "display-fit.ts").read_text()
+        self.assertIn("uiScale === 115 ? 1.25 : uiScale === 85 ? 1 / 1.2 : 1", fit)
         self.assertEqual(phone(theirs, ("font-size", "--hit-primary", "--hit-secondary", "--bar")), phone(mine, ("font-size", "--hit", "--hit2", "--bar")))
         self.assertNotIn("@media(max-width:760px){:root", theirs)
         self.assertNotIn("@media(max-width:760px){:root", mine)

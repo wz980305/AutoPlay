@@ -8,7 +8,8 @@ the right; under 760 px the categories become a row of buttons above it, as the 
 (receiver/web/src/style.css): a white glyph on a coloured tile, the label, the value in grey, a chevron; no line of
 explanation under a row or a group unless it says what is happening right now. Sizes are the panel's too: one rem is
 clamp(16.667px, 2.3vmin, 24px) (1.8.1: the size of CarPlay's own text in a Tesla's window; clamp(20px, 2.78vmin, 24px)
-before), rows 3.6rem, tiles 2rem; phones keep iOS's 17 px.
+before), times the 「CarPlay 内容大小」 the panel is at (1.8.2, --content-scale: 1.25, 1 or 1/1.2, handed over with the
+link as size=, see VISIT), rows 3.6rem, tiles 2rem; phones keep iOS's 17 px.
 
 Panel and page have the same two sets of colours and show the one CarPlay shows: the CarPlay page links here with
 ?night=1 or 0 (the day/night it asks the iPhone for, which also colours its panel), a browser that came another way
@@ -40,7 +41,7 @@ STYLE = """
 /* Which colours: the theme the CarPlay page handed over (data-theme, set by THEME below) wins; without one the
    browser's own preference decides. */
 :root{@LIGHT@;--on-tint:#fff;--radius:.75rem;--hit:3.6rem;--hit2:3.2rem;--s1:.5rem;--s2:.75rem;--s3:1rem;--s4:1.5rem;--s5:2rem;--bar:4.75rem;
-font-size:clamp(16.667px,2.3vmin,24px)}
+font-size:calc(clamp(16.667px,2.3vmin,24px)*var(--content-scale,1))}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){@DARK@}}
 :root[data-theme=dark]{@DARK@}
 @media (max-width:480px){:root{font-size:17px;--hit:3rem;--hit2:2.7rem;--bar:4.2rem}}
@@ -274,14 +275,18 @@ CSS = re.sub(r"\n\s*\n+", "\n", re.sub(r"/\*.*?\*/", "", STYLE.replace("@LIGHT@"
 # 1.6.5: with 「日落到日出」 the link also says when that changes (turn=, epoch seconds: the next sunset or sunrise). The
 # answer then holds until that moment and the other one for 8 hours after it, and an open page turns at that moment
 # by itself, as the CarPlay picture does; without turn= the hour's rule stands.
+# 1.8.2: and size=85, 100 or 115, the 「CarPlay 内容大小」 in use: the page takes the panel's factor (1/1.2, 1, 1.25, as
+# display-fit.ts contentScale), for the whole visit whatever the hour, so the two stay alike at every size.
 VISIT = ('(function(){var d=document.documentElement,q=location.search,n=Date.now(),'
          'a=/[?&]night=([01])(?=&|$)/.exec(q),f=/[?&]from=(panel|page)(?=&|$)/.exec(q),u=/[?&]turn=(\\d{9,11})(?=&|$)/.exec(q),'
-         'v=a?a[1]+"|"+(f?f[1]:"")+"|"+n+"|"+(u?u[1]:""):null;'
+         'z=/[?&]size=(85|100|115)(?=&|$)/.exec(q),'
+         'v=a?a[1]+"|"+(f?f[1]:"")+"|"+n+"|"+(u?u[1]:"")+"|"+(z?z[1]:""):null;'
          'try{if(a){sessionStorage.setItem("autoplay-visit",v);history.replaceState(null,"",location.pathname+'
-         'q.replace(/([?&])(night=[01]|from=(panel|page)|turn=\\d+)(?=&|$)/g,function(m,s){return s==="?"?"?":""})'
+         'q.replace(/([?&])(night=[01]|from=(panel|page)|turn=\\d+|size=(85|100|115))(?=&|$)/g,function(m,s){return s==="?"?"?":""})'
          '.replace(/^\\?&+/,"?").replace(/&&+/g,"&").replace(/[?&]$/,"")+location.hash)}'
          'v=sessionStorage.getItem("autoplay-visit")}catch(e){}'
-         'v=v&&v.split("|");if(!v)return;var night=v[0]==="1",turn=(+v[3]||0)*1e3,ok=turn?n<turn+288e5:n-v[2]<36e5;'
+         'v=v&&v.split("|");if(!v)return;var k=v[4]==="85"?1/1.2:v[4]==="115"?1.25:0;if(k)d.style.setProperty("--content-scale",String(k));'
+         'var night=v[0]==="1",turn=(+v[3]||0)*1e3,ok=turn?n<turn+288e5:n-v[2]<36e5;'
          'if(turn&&n>=turn)night=!night;if(!ok)return;d.setAttribute("data-theme",night?"dark":"light");'
          'if(v[1])d.setAttribute("data-from",v[1]);'
          'if(turn>n&&turn-n<864e5)setTimeout(function(){d.setAttribute("data-theme",night?"light":"dark")},turn-n)})()')

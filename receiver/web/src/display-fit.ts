@@ -22,6 +22,14 @@ export function showsExact(stream: { width: number; height: number }, box: { wid
   const dw = stream.width - box.width, dh = stream.height - box.height;
   return box.width > 0 && box.height > 0 && dw >= 0 && dw <= 1 && dh >= 0 && dh <= 1;
 }
+/** How much larger or smaller than at 「标准」 CarPlay draws at a 「CarPlay 内容大小」 (1.8.2): the box tells CarPlay the
+ *  window's real width times 0.8, 1 or 1.2 (DisplayState.SIZE_FACTOR), so CarPlay draws at 1.25, 1 or 1/1.2 of its own
+ *  size. The panel and the box page take the same factor (--content-scale): at every size a row's label is as tall as
+ *  CarPlay's own list text, as 1.8.1 made it for 「标准」. The owner, 2026-12-20: 「小」 comes closest to CarPlay with
+ *  its Smart Display Zoom on, and there the panel's text stood 1.2 times as tall as CarPlay's. 1 for any other value. */
+export function contentScale(uiScale: number | undefined): number {
+  return uiScale === 115 ? 1.25 : uiScale === 85 ? 1 / 1.2 : 1;
+}
 export function aspectChanged(a: {width: number; height: number}, b: {width: number; height: number}) {
   return Math.abs((a.width / a.height) / (b.width / b.height) - 1) > 0.025;
 }

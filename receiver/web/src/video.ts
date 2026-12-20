@@ -87,12 +87,38 @@ export class VideoPlayer {
   private split = VideoPlayer.noSplit();
   /** When each freeze of the last minute was counted, for the debug overlay (freezesWithin). */
   private freezeAt: number[] = [];
+  /** Gaps that are no freeze of the stream (1.8.2), counted apart for the box's viewer log. "pauses": the iPhone itself
+   *  sent nothing new for most of the gap (the box's Wire.FLAG_AFTER_PAUSE on the frame that ended it): a still screen,
+   *  or one that changes once a second. "stopped": this page itself was stopped for most of the gap, its own
+   *  once-a-second timer did not run (pageTick): the car's browser paused it. The drives of 2026-12-20 had 169 freezes
+   *  counted while about four were seen: 163 on the iPhone's side, of which the box found nearly all to be the iPhone's
+   *  own pauses, and three of the six on the car's side were the browser stopping this page for 22.7 s, 3 s and 5 min. */
+  private skip = VideoPlayer.noSkip();
+  private lastAfterPause = false;
+  /** When main.ts's once-a-second timer last ran (NaN before it first does) and the spans it did not run in. */
+  private lastTick = NaN;
+  private stops: Array<[number, number]> = [];
   private lastSentUs = 0;
   private lastBoxGaps = [NaN, NaN];
   private skipping = false;
   private keyframeAskedAt = -Infinity;
   private static noStalls() { return { stalls: 0, stallMaxMs: 0, slowFrames: 0, paintMaxMs: 0, skipped: 0, caughtUp: 0 }; }
   private static noSplit() { return { stallsPhone: 0, stallsLink: 0, stallPhoneMs: 0, stallLinkMs: 0, linkMaxMs: -1 }; }
+  private static noSkip() { return { pauses: 0, pauseMaxMs: 0, stopped: 0, stoppedMaxMs: 0 }; }
+  /** From main.ts's once-a-second timer: it ran at `now`, after not running for `stoppedMs` (0 when on time). */
+  pageTick(now: number, stoppedMs = 0): void {
+    if (stoppedMs > 0) { this.stops.push([now - stoppedMs, now]); if (this.stops.length > 8) this.stops.shift(); }
+    this.lastTick = now;
+  }
+  /** Whether this page itself was stopped for most of the gap from `from` to `to`: a hidden page, the timer's own
+   *  record of a span it did not run in, or a timer that has not run since before the middle of the gap (the frames
+   *  after a pause can come before the timer catches up). Without the timer (no pageTick yet) nothing is said. */
+  private stoppedDuring(from: number, to: number, now: number): boolean {
+    if (typeof document !== 'undefined' && document.hidden) return true;
+    const half = (to - from) / 2;
+    if (now - this.lastTick > 2500 && to - this.lastTick > half) return true;
+    return this.stops.some(([start, end]) => Math.min(end, to) - Math.max(start, from) > half);
+  }
   /** The report's counts; the freezes' sides only when a freeze had them, linkMaxMs only from a box that times frames. */
   /** How many freezes (as the report counts them) the last `ms` had. */
   freezesWithin(ms: number, now = performance.now()): number {
@@ -100,10 +126,11 @@ export class VideoPlayer {
     return this.freezeAt.length;
   }
   takeStalls() {
-    const stall = this.stall, split = this.split;
-    this.stall = VideoPlayer.noStalls(); this.split = VideoPlayer.noSplit();
+    const stall = this.stall, split = this.split, skip = this.skip;
+    this.stall = VideoPlayer.noStalls(); this.split = VideoPlayer.noSplit(); this.skip = VideoPlayer.noSkip();
     const { linkMaxMs, ...sides } = split;
-    return { ...stall, ...(sides.stallsPhone || sides.stallsLink ? sides : {}), ...(linkMaxMs >= 0 ? { linkMaxMs } : {}) };
+    return { ...stall, ...(sides.stallsPhone || sides.stallsLink ? sides : {}), ...(linkMaxMs >= 0 ? { linkMaxMs } : {}),
+      ...(skip.pauses || skip.stopped ? skip : {}) };
   }
 
   configure(message: VideoConfigMessage): void {
@@ -222,15 +249,23 @@ export class VideoPlayer {
     const boxGap = !sent || !this.lastSentUs || sent < this.lastSentUs ? NaN : message.afterHold ? 0 : (sent - this.lastSentUs) / 1000;
     const [before, held] = this.lastGaps, heldAtBox = this.lastBoxGaps[1];
     if (before < 60 && held > 250 && gap < 60) {
-      this.stall.stalls++; this.stall.stallMaxMs = Math.max(this.stall.stallMaxMs, Math.round(held));
-      this.freezeAt.push(now); if (this.freezeAt.length > 120) this.freezeAt.shift();
-      if (!Number.isNaN(heldAtBox)) {
-        const link = Math.max(0, held - heldAtBox), split = this.split;
-        if (link > held / 2) split.stallsLink++; else split.stallsPhone++;
-        split.stallPhoneMs = Math.max(split.stallPhoneMs, Math.round(Math.min(held, heldAtBox)));
-        split.stallLinkMs = Math.max(split.stallLinkMs, Math.round(link));
+      const link = Number.isNaN(heldAtBox) ? NaN : Math.max(0, held - heldAtBox), skip = this.skip;
+      if (this.stoppedDuring(this.lastArrivalAt - held, this.lastArrivalAt, now)) {
+        skip.stopped++; skip.stoppedMaxMs = Math.max(skip.stoppedMaxMs, Math.round(held));
+      } else if (this.lastAfterPause && !(link > held / 2)) {
+        skip.pauses++; skip.pauseMaxMs = Math.max(skip.pauseMaxMs, Math.round(held));
+      } else {
+        this.stall.stalls++; this.stall.stallMaxMs = Math.max(this.stall.stallMaxMs, Math.round(held));
+        this.freezeAt.push(now); if (this.freezeAt.length > 120) this.freezeAt.shift();
+        if (!Number.isNaN(link)) {
+          const split = this.split;
+          if (link > held / 2) split.stallsLink++; else split.stallsPhone++;
+          split.stallPhoneMs = Math.max(split.stallPhoneMs, Math.round(Math.min(held, heldAtBox)));
+          split.stallLinkMs = Math.max(split.stallLinkMs, Math.round(link));
+        }
       }
     }
+    this.lastAfterPause = message.afterPause === true;
     if (!Number.isNaN(boxGap) && Number.isFinite(gap)) this.split.linkMaxMs = Math.max(this.split.linkMaxMs, Math.round(Math.max(0, gap - boxGap)));
     this.lastGaps = [held, gap];
     this.lastBoxGaps = [heldAtBox, boxGap];

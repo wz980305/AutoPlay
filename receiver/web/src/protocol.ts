@@ -32,6 +32,9 @@ export interface VideoFrameMessage {
   sentUs?: number;
   /** The box held picture frames back from this page just before this one (2026-12-15, Wire.FLAG_AFTER_HOLD). */
   afterHold?: boolean;
+  /** The iPhone itself sent nothing new for most of the gap before this frame (1.8.2, Wire.FLAG_AFTER_PAUSE): a still
+   *  screen, or one that changes once a second. Not a freeze (video.ts). */
+  afterPause?: boolean;
 }
 
 export interface AudioConfigMessage {
@@ -143,6 +146,7 @@ export function parseWireMessage(buffer: ArrayBuffer): WireMessage | null {
         data: bytes.subarray(11),
         sentUs: view.getUint32(3, true) + view.getUint32(7, true) * 2 ** 32,
         afterHold: (bytes[2] & 2) === 2,
+        afterPause: (bytes[2] & 4) === 4,
       };
     }
     case WireType.AudioConfig: {

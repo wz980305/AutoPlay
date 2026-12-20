@@ -496,6 +496,15 @@ TCP_TABLE = """  sl  local_address rem_address   st tx_queue rx_queue tr tm->whe
    4: 0200000A:1B58 0500000A:C740 06 00000000:00000000 03:00000F9A 00000000     0        0 0 3 0000000000000000
 """
 
+# /proc/net/tcp6 as the same box prints it (1.8.2): the receiver's Java sockets are IPv6 ones that take IPv4 too, so
+# the phone's connections to 10.0.0.2:7000 and 18443 are here, as ::ffff:10.0.0.5, beside a real IPv6 peer.
+TCP6_TABLE = """  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
+   0: 0000000000000000FFFF00000200000A:1B58 0000000000000000FFFF00000500000A:C741 01 00000000:00000020 00:00000000 00000000     0        0 41337 1 0000000000000000 20 4 30 10 -1
+   1: 0000000000000000FFFF00000200000A:4813 0000000000000000FFFF00000500000A:C742 01 00000800:00000000 01:00000014 00000003     0        0 41338 1 0000000000000000 60 4 30 7 5
+   2: 000080FE00000000FF4F5EA00200000A:1B58 000080FE00000000FF4F5EA00500000A:C743 01 00000000:00000000 00:00000000 00000000     0        0 41339 1 0000000000000000 20 4 30 10 -1
+   3: 00000000000000000000000000000000:4813 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 41340 1 0000000000000000 100 0 0 10 0
+"""
+
 
 class LagTests(unittest.TestCase):
     @patch('diagnostics.subprocess.run')
@@ -535,6 +544,24 @@ class LagTests(unittest.TestCase):
                          {'n': 2, 'rx': 4096, 'tx': 1448, 'rto': 450, 'retr': 2})
         self.assertEqual(diagnostics.kernel_tcp_stats('10.0.0.9', TCP_TABLE), {'n': 0})
         self.assertIsNone(diagnostics.kernel_tcp_stats('not an address', TCP_TABLE))
+
+    def test_the_receivers_connections_are_in_the_ipv6_table(self):
+        # 2026-12-20: 0 connections to the phone and the car in every sample of two drives, both connected throughout.
+        self.assertEqual(diagnostics.kernel_tcp_stats('10.0.0.5', TCP6_TABLE), {'n': 2, 'rx': 32, 'tx': 2048, 'rto': 600, 'retr': 3},
+                         'an IPv4 address in an IPv6 socket; the real IPv6 peer and the listener are not it')
+        both = TCP_TABLE + TCP6_TABLE
+        self.assertEqual(diagnostics.kernel_tcp_stats('10.0.0.5', both)['n'], 4, 'both tables, the second heading passed over')
+        self.assertEqual(diagnostics.kernel_tcp_stats('10.0.0.9', TCP6_TABLE), {'n': 0})
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'tcp').write_text(TCP_TABLE)
+            (Path(tmp) / 'tcp6').write_text(TCP6_TABLE)
+            real = Path
+            with patch('diagnostics.Path', side_effect=lambda *parts: real(tmp, *parts[1:]) if parts[:1] == ('/proc/net',) else real(*parts)):
+                self.assertEqual(diagnostics.kernel_tcp_stats('10.0.0.5')['n'], 4, 'read from both files')
+                (Path(tmp) / 'tcp').unlink()
+                self.assertEqual(diagnostics.kernel_tcp_stats('10.0.0.5')['n'], 2, 'tcp6 alone')
+                (Path(tmp) / 'tcp6').unlink()
+                self.assertIsNone(diagnostics.kernel_tcp_stats('10.0.0.5'), 'neither')
 
     @patch('diagnostics.subprocess.run')
     def test_phone_address_on_the_current_network(self, run):

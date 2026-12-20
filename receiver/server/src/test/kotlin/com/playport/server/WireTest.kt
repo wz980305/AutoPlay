@@ -71,4 +71,14 @@ class WireTest {
         assertEquals("the frame every other page gets is unchanged", 0.toByte(), frame[2])
         assertEquals(3.toByte(), Wire.withFlag(Wire.videoFrame(0, true, byteArrayOf(1)), Wire.FLAG_AFTER_HOLD)[2])
     }
+
+    @Test
+    fun videoFrameSaysWhenTheIphoneItselfPausedBeforeIt() {
+        // 1.8.2: the page does not count the gap before such a frame as a freeze (video.ts).
+        assertEquals(4.toByte(), Wire.videoFrame(0, keyframe = false, naluBytes = byteArrayOf(9), afterPause = true)[2])
+        assertEquals(5.toByte(), Wire.videoFrame(0, keyframe = true, naluBytes = byteArrayOf(9), afterPause = true)[2])
+        assertEquals("held back as well", 6.toByte(),
+            Wire.withFlag(Wire.videoFrame(0, false, byteArrayOf(9), afterPause = true), Wire.FLAG_AFTER_HOLD)[2])
+        assertEquals("not asked: as before", 0.toByte(), Wire.videoFrame(0, false, byteArrayOf(9))[2])
+    }
 }

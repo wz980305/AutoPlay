@@ -37,6 +37,10 @@ object Wire {
      *  (LagGate), its send queue was full, or it waited for a keyframe after that. The gap before such a frame arose
      *  between the box and the page, whatever the box's send times say (video.ts). */
     const val FLAG_AFTER_HOLD: Byte = 2
+    /** The iPhone itself sent nothing new for most of the gap before this frame (1.8.2): its own frame time stepped by
+     *  at least half of a gap of over 125 ms where the stream enters the box (StreamReceiveStats.frameTime). A still
+     *  screen, or one that changes once a second; the page does not count such a gap as a freeze (video.ts). */
+    const val FLAG_AFTER_PAUSE: Byte = 4
 
     /** [frame] (a VIDEO_FRAME) with [flag] set as well, as a copy: one frame goes to every page. */
     fun withFlag(frame: ByteArray, flag: Byte): ByteArray =
@@ -73,11 +77,11 @@ object Wire {
     /** [sentUs]: when the box passed the frame on, in µs of its own monotonic clock (2026-12-15; 0 before). Only the
      *  difference between two frames means anything: the page sets the gaps the box saw against the gaps it saw itself,
      *  which tells a pause of the iPhone from a delay between the box and the car (video.ts, "stallsLink"). */
-    fun videoFrame(streamType: Int, keyframe: Boolean, naluBytes: ByteArray, sentUs: Long = 0L): ByteArray {
+    fun videoFrame(streamType: Int, keyframe: Boolean, naluBytes: ByteArray, sentUs: Long = 0L, afterPause: Boolean = false): ByteArray {
         val buffer = ByteBuffer.allocate(11 + naluBytes.size).order(ByteOrder.LITTLE_ENDIAN)
         buffer.put(VIDEO_FRAME)
         buffer.put(streamType.toByte())
-        buffer.put(if (keyframe) FLAG_KEYFRAME else 0)
+        buffer.put(((if (keyframe) FLAG_KEYFRAME.toInt() else 0) or (if (afterPause) FLAG_AFTER_PAUSE.toInt() else 0)).toByte())
         buffer.putLong(sentUs)
         buffer.put(naluBytes)
         return buffer.array()

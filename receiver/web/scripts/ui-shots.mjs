@@ -58,8 +58,9 @@ async function viewer(vp, opts = {}) {
   // The night mode decides the panel's colours since 1.5.0; left at "schedule" a run would depend on the time of day.
   await ctx.addInitScript(mode => { try { if (!localStorage.getItem('f50-night-mode')) localStorage.setItem('f50-night-mode', mode); } catch { /* no storage */ } }, opts.night ?? 'night');
   await ctx.route('**/receiver-access.json', r => r.fulfill({ json: { token: TOKEN, settingsPort: 18080 } }));
+  // 「标准」 unless asked (1.8.2: the panel's size follows it, and the box page's twin is compared at the same one).
   await ctx.route('**/api/display*', r => r.request().method() === 'POST' ? r.fulfill({ json: { ok: true } })
-    : r.fulfill({ json: { width: 1920, height: 1080, fps: 30, uiScale: 85, hevc: false } }));
+    : r.fulfill({ json: { width: 1920, height: 1080, fps: 30, uiScale: opts.uiScale ?? 100, hevc: false } }));
   const page = await ctx.newPage();
   page.on('pageerror', e => console.log('  pageerror:', e.message));
   const sockets = []; const link = { down: false };
@@ -193,6 +194,23 @@ if (want('box')) for (const vp of SHAPES) {
     }
   }
 }
+// 「小」 and 「大」 (1.8.2): the panel and the box page grow and shrink with 「CarPlay 内容大小」, in the car's window.
+if (want('sizes')) for (const vp of SHAPES.filter(v => v.tag === 'tesla-window')) for (const size of [85, 115]) {
+  const { ctx, page } = await viewer(vp, { uiScale: size });
+  await page.evaluate(() => document.getElementById('btn-settings').click()); await page.waitForTimeout(500);
+  await page.click('[data-settings-page="display"]'); await settle(page); await shot(page, `viewer-settings-display-size${size}`, vp);
+  const panel = await page.evaluate(() => { const cell = document.querySelector('.settings-page:not([hidden]) .group .cell');
+    return { rem: getComputedStyle(document.documentElement).fontSize, label: getComputedStyle(cell).fontSize, row: Math.round(cell.getBoundingClientRect().height) }; });
+  await ctx.close();
+  const ctx2 = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dsf, locale: 'zh-CN', colorScheme: 'dark' });
+  const page2 = await ctx2.newPage(); page2.on('pageerror', e => console.log('  pageerror:', e.message));
+  await page2.goto(`${box.url}box-live.html?night=1&from=panel&size=${size}`); await page2.waitForTimeout(300);
+  await shot(page2, `box-live-size${size}-night`, vp);
+  const boxPage = await page2.evaluate(() => ({ rem: getComputedStyle(document.documentElement).fontSize,
+    label: getComputedStyle(document.querySelector('.pane.first .cell .main b')).fontSize, row: Math.round(document.querySelector('.pane.first .cell').getBoundingClientRect().height) }));
+  await ctx2.close();
+  console.log(`size ${size} ${vp.tag}: panel ${JSON.stringify(panel)} box page ${JSON.stringify(boxPage)}`);
+}
 // Twins (1.5.1): the panel's title bar, categories and first heading sit where the box page's do. The two style sheets
 // live apart, so this is measured, shape by shape - the car's windows, a phone, a narrow window and one wider than the
 // 1440 px the columns keep to. More than half a pixel apart is said and fails the run. (Playwright hides scrollbars. A
@@ -207,8 +225,11 @@ const COMPARED = { bar: 'yh', title: 'cyh', button: 'xywh', category: 'xyh', hea
 // Two pairs (1.6.0): a page whose first group has a title (通用 / 网络) and one whose first group has none (连接 / 高级:
 // their group titles only repeated the category's name).
 const TWIN_PAGES = [{ panel: 'general', box: 'net', titled: true }, { panel: 'connection', box: 'more', titled: false }];
-if (want('twins')) for (const vp of [...SHAPES, { w: 600, h: 800, dsf: 2, tag: 'narrow' }, { w: 1710, h: 960, dsf: 1, tag: 'wide' }]) for (const pair of TWIN_PAGES) {
-  const { ctx, page } = await viewer(vp);
+// 1.8.2: at 「小」 and 「大」 too, in the car's windows: the panel takes the size from the box, the box page from the link.
+const TWIN_RUNS = [...[...SHAPES, { w: 600, h: 800, dsf: 2, tag: 'narrow' }, { w: 1710, h: 960, dsf: 1, tag: 'wide' }].map(vp => ({ vp, size: 100 })),
+  ...SHAPES.filter(vp => vp.tag.startsWith('tesla')).flatMap(vp => [85, 115].map(size => ({ vp, size })))];
+if (want('twins')) for (const { vp, size } of TWIN_RUNS) for (const pair of TWIN_PAGES) {
+  const { ctx, page } = await viewer(vp, { uiScale: size });
   await page.evaluate(() => document.getElementById('btn-settings').click()); await page.waitForTimeout(500);
   await page.click(`[data-settings-page="${pair.panel}"]`); await settle(page);
   const shown = '.settings-page:not([hidden])';
@@ -217,13 +238,13 @@ if (want('twins')) for (const vp of [...SHAPES, { w: 600, h: 800, dsf: 2, tag: '
   await ctx.close();
   const ctx2 = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dsf, locale: 'zh-CN', colorScheme: 'dark' });
   const page2 = await ctx2.newPage();
-  await page2.goto(`${box.url}box-live.html?night=1&from=panel#${pair.box}`); await page2.waitForTimeout(300);
+  await page2.goto(`${box.url}box-live.html?night=1&from=panel&size=${size}#${pair.box}`); await page2.waitForTimeout(300);
   const twin = await page2.evaluate(PLACES, { bar: 'header', title: 'header h1', button: 'a.done', category: '.nav a',
     ...(pair.titled ? { heading: '.pane:target .group-title' } : {}), group: '.pane:target .group', row: '.pane:target .group .cell' });
   await ctx2.close();
   const apart = Object.entries(COMPARED).filter(([name]) => panel[name]).flatMap(([name, keys]) => [...keys].filter(k => Math.abs(panel[name][k] - twin[name][k]) > 0.5)
     .map(k => `${name}.${k} ${Math.round(panel[name][k] * 10) / 10} / ${Math.round(twin[name][k] * 10) / 10}`));
-  console.log(`twins ${vp.tag} ${vp.w}x${vp.h} ${pair.panel}/${pair.box}: ${apart.length ? 'APART (panel / box page) ' + apart.join('; ') : `same (bar ${Math.round(panel.bar.h)} px, title centred at ${Math.round(panel.title.c)}, button at ${Math.round(panel.button.x)}, first group at ${Math.round(panel.group.y)})`}`);
+  console.log(`twins ${vp.tag}${size === 100 ? '' : ` size ${size}`} ${vp.w}x${vp.h} ${pair.panel}/${pair.box}: ${apart.length ? 'APART (panel / box page) ' + apart.join('; ') : `same (bar ${Math.round(panel.bar.h)} px, title centred at ${Math.round(panel.title.c)}, button at ${Math.round(panel.button.x)}, first group at ${Math.round(panel.group.y)})`}`);
   if (apart.length) process.exitCode = 1;
 }
 await browser.close(); dist.server.close(); box.server.close();

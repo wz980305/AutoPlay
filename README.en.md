@@ -8,7 +8,7 @@
 
 With OpenWrt and AutoPlay installed, the F50 is what the iPhone connects to, just as it would connect to a CarPlay head unit. The CarPlay picture appears in the Tesla's own browser, touches on the screen go straight back to the iPhone, and music, navigation prompts, calls and Siri play through the Tesla's own Bluetooth. It needs no changes to the car and no app, and there is no Android box to hide in the cup holder.
 
-The current release is **1.8.1** (2026-12-15), every release's changes are in the [changelog](CHANGELOG.md), and the install steps are [below](#installing).
+The current release is **1.8.2** (2026-12-20), every release's changes are in the [changelog](CHANGELOG.md), and the install steps are [below](#installing).
 
 ## What it does
 

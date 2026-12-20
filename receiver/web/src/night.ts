@@ -42,9 +42,12 @@ export function nextTurn(mode: NightMode, now: Date, sunOn: (day: Date) => SunTi
  *  the colours CarPlay is showing. from: where the link was - the settings panel or the page itself (the waiting
  *  screen) - so the box page's 返回 leads back there. */
 export type BoxLinkFrom = 'panel' | 'page';
-/** turn (1.6.5): when the schedule next changes day and night (nextTurn), so the box page changes with it. */
-export function boxPageUrl(hostname: string, port: number, night: boolean, from: BoxLinkFrom, turn: number | null = null): string {
-  return `http://${hostname}${port === 80 ? '' : `:${port}`}/?night=${night ? 1 : 0}&from=${from}${turn ? `&turn=${Math.round(turn / 1000)}` : ''}`;
+/** turn (1.6.5): when the schedule next changes day and night (nextTurn), so the box page changes with it. size
+ *  (1.8.2): the 「CarPlay 内容大小」 in use (85, 100 or 115), so the box page is as large as the panel (contentScale). */
+export function boxPageUrl(hostname: string, port: number, night: boolean, from: BoxLinkFrom, turn: number | null = null,
+  size: number | null = null): string {
+  return `http://${hostname}${port === 80 ? '' : `:${port}`}/?night=${night ? 1 : 0}&from=${from}${turn ? `&turn=${Math.round(turn / 1000)}` : ''}`
+    + (size === 85 || size === 100 || size === 115 ? `&size=${size}` : '');
 }
 
 /** The way back (1.5.0): the box page's 返回 opens this page with #settings=<category> when the visit began in the

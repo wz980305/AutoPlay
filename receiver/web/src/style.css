@@ -15,7 +15,10 @@
      change still 1.2 times). A CSS pixel is the same length for both: CarPlay is told the window's width at 96 px
      an inch. A larger viewport grows as before, to 24 px. The debug overlay lies over CarPlay and is read at a glance
      while driving: it keeps the 16 px it had in the car (--t-mono), and its 13.6 px on a phone (the rule at 480 px). */
-  font-size:clamp(16.667px, 2.3vmin, 24px);
+  /* 1.8.2: times --content-scale, 1.25, 1 or 1/1.2 with 「CarPlay 内容大小」 (display-fit.ts contentScale, main.ts), so
+     the panel's text follows CarPlay's at every size. A phone keeps its 17 px (the rule at 480 px). */
+  --content-scale:1;
+  font-size:calc(clamp(16.667px, 2.3vmin, 24px) * var(--content-scale));
   font-family:-apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
   line-height:1.45; color:var(--label); background:var(--bg); -webkit-text-size-adjust:100%; }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }

@@ -19,9 +19,11 @@ class WebBridge(private val hub: WebHub) : MediaSink {
         hub.broadcastVideoConfig(type, codecData)
     }
 
-    override fun onVideoFrame(type: Int, naluBytes: ByteArray) {
+    override fun onVideoFrame(type: Int, naluBytes: ByteArray) = onVideoFrame(type, naluBytes, false)
+
+    override fun onVideoFrame(type: Int, naluBytes: ByteArray, afterPause: Boolean) {
         val codec = hub.videoCodec(type) ?: VideoCodec.H264
-        hub.broadcastVideoFrame(type, Wire.isKeyFrame(naluBytes, codec), naluBytes)
+        hub.broadcastVideoFrame(type, Wire.isKeyFrame(naluBytes, codec), naluBytes, afterPause)
         if (firstFrameReported.compareAndSet(false, true)) {
             diagnosticHandlers[type]?.invoke("first frame rendered")
         }
