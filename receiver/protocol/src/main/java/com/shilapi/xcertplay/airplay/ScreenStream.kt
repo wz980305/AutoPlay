@@ -35,6 +35,8 @@ class ScreenStream(
         fun onCodec(codec: VideoCodec) {}
         fun onConfig(codecData: ByteArray) {}
         fun onFrame(naluBytes: ByteArray) {}
+        /** [afterPause]: the frame ends a pause the iPhone made itself (StreamReceiveStats.frameTime, 1.8.2). */
+        fun onFrame(naluBytes: ByteArray, afterPause: Boolean) = onFrame(naluBytes)
         fun onClosed(cause: Throwable?) {}
     }
 
@@ -92,8 +94,8 @@ class ScreenStream(
                 val body = readFully(sock, input, bodySize) ?: break
                 stats.received(HEADER_LEN + bodySize)
                 // The frame's time in the iPhone's clock: header bytes 8-15, little-endian 32.32 NTP (AirPlay mirroring).
-                if ((header[OPCODE_OFFSET].toInt() and 0xff) == OP_VIDEO_FRAME) stats.frameTime(readU64Le(header, 8))
-                onMessage(header, body)
+                val afterPause = (header[OPCODE_OFFSET].toInt() and 0xff) == OP_VIDEO_FRAME && stats.frameTime(readU64Le(header, 8))
+                onMessage(header, body, afterPause)
                 stats.processed()
             }
         } catch (error: Exception) {
@@ -106,7 +108,7 @@ class ScreenStream(
         }
     }
 
-    private fun onMessage(header: ByteArray, body: ByteArray) {
+    private fun onMessage(header: ByteArray, body: ByteArray, afterPause: Boolean = false) {
         when (header[OPCODE_OFFSET].toInt() and 0xff) {
             OP_VIDEO_FRAME -> {
                 val payload = if (body.size >= ScreenCodec.TAG_SIZE) {
@@ -122,7 +124,7 @@ class ScreenStream(
                         "head=${payload.hexPrefix(16)}",
                     )
                 }
-                listener.onFrame(ScreenCodec.lengthPrefixedToAnnexB(payload))
+                listener.onFrame(ScreenCodec.lengthPrefixedToAnnexB(payload), afterPause)
             }
             OP_VIDEO_CONFIG -> {
                 val (codec, codecData) = ScreenCodec.detectConfig(body)

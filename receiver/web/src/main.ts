@@ -4,7 +4,7 @@ import { InputController } from './input';
 import { VideoPlayer } from './video';
 import { Connection } from './ws';
 import { LagProbe } from './lag';
-import { windowResolution, exactResolution, showsExact, areaSize, sameStream, frameRateCheck, type Area } from './display-fit';
+import { windowResolution, exactResolution, showsExact, areaSize, sameStream, frameRateCheck, contentScale, type Area } from './display-fit';
 import { TESLA } from './flags';
 import { statusHint } from './status';
 import { t, language, setLanguage, type Key } from './i18n';
@@ -141,7 +141,7 @@ const nightNow = () => isNight(parseNightMode(nightSelect.value), new Date(), da
 const boxLinks: [HTMLAnchorElement, BoxLinkFrom][] = boxPort ? [[el<HTMLAnchorElement>('box-link'), 'page'], [el<HTMLAnchorElement>('box-link-panel'), 'panel']] : [];
 const aimBoxLinks = () => {
   const turn = nextTurn(parseNightMode(nightSelect.value), new Date(), sunOn);
-  for (const [link, from] of boxLinks) link.href = boxPageUrl(location.hostname, boxPort, nightNow(), from, turn);
+  for (const [link, from] of boxLinks) link.href = boxPageUrl(location.hostname, boxPort, nightNow(), from, turn, display?.uiScale ?? null);
 };
 for (const [link] of boxLinks) { link.addEventListener('click', aimBoxLinks); link.hidden = false; }
 /** Day or night for this page's own screens (1.5.0) - the waiting screen, the settings panel and its option sheets:
@@ -150,7 +150,17 @@ for (const [link] of boxLinks) { link.addEventListener('click', aimBoxLinks); li
  *  The picture's surround and everything over the picture stay dark (style.css). */
 function applyTheme() { document.documentElement.dataset.theme = nightNow() ? 'dark' : 'light'; aimBoxLinks(); }
 applyTheme();
+/** The panel grows and shrinks with 「CarPlay 内容大小」 (1.8.2): the root size times contentScale (style.css; a phone
+ *  keeps its 17 px), applied with the box's own value once it is known and kept in this browser, so the next visit
+ *  starts at it (index.html's head) instead of moving under the first look. The box page takes it from the link. */
+function applyContentScale() {
+  if (!display) return;
+  const scale = String(contentScale(display.uiScale)), root = document.documentElement;
+  if (root.style.getPropertyValue('--content-scale') === scale) return;
+  root.style.setProperty('--content-scale', scale); saveFlag('f50-content-scale', scale);
+}
 function render() {
+  applyContentScale();
   applyTheme();
   setLanguage(language);
   el<HTMLSelectElement>('language').value = language;
@@ -449,7 +459,7 @@ function showDisplay(keep = true) {
   if (!keep || el('apply').hidden) {
     el<HTMLSelectElement>('fps').value = String(display.fps); el<HTMLSelectElement>('ui-scale').value = String(display.uiScale);
   }
-  refreshPickers();
+  refreshPickers(); applyContentScale(); aimBoxLinks();
   if (display.pending) setDisplayStatus('nextSession');
   else { delete el('display-status').dataset.i18n; el('display-status').textContent = ''; }
   syncApply();
@@ -564,7 +574,7 @@ function pageEvent(ev: number) {
   connection.send({type:'stats',stats:{ev,hidden:document.hidden?1:0,width:screen.clientWidth,height:screen.clientHeight,...viewport()}});
 }
 /** Which page build runs (raised with each build tried in the car). */
-const BUILD = 202612151500;
+const BUILD = 202612201900;
 /** What the browser says of the space it gives the page, to find the car's bar over a fullscreen page (2026-10-13):
  *  window, visual viewport (and its offset), screen, available screen, outer window, pixel ratio. */
 function viewport(): Record<string, number> {
@@ -667,6 +677,8 @@ window.addEventListener('online', () => { if (token && !connection.isOpen) { lif
 window.setInterval(() => {
   const now = performance.now(), gap = now - lastTick, late = gap > 2500 && !hiddenMeanwhile;
   lastTick = now; hiddenMeanwhile = document.hidden;
+  // A gap in the picture while this timer did not run is the browser stopping the page, not a freeze (1.8.2).
+  video.pageTick(now, late ? gap : 0);
   if (!token) return;
   if (holding && !late) { holdAwakeMs += Math.min(gap, 1000); if (holdAwakeMs > (holdForDisplay ? DISPLAY_HOLD_MS : HOLD_MS)) { holding = false; hideRecovering(); clearPicture(); fit(); render(); } }
   if (!painted && (state === 'connecting' || state === 'reconnecting')) el('connection-hint').textContent = hintFor();   // the elapsed time

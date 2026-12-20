@@ -108,6 +108,37 @@ assert.equal(aspectChanged({width:1280,height:720},{width:1920,height:720}),true
   held(11_000,1_100);held(11_020,1_120);held(11_420,1_520,true);held(11_440,1_540);
   assert.deepEqual(timed.takeStalls(),{stalls:1,stallMaxMs:400,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,
     stallsPhone:0,stallsLink:1,stallPhoneMs:0,stallLinkMs:400,linkMaxMs:400},'frames held back by the box: the link\'s side');
+  // 1.8.2: what is no freeze of the stream is counted apart. The drives of 2026-12-20 counted 169 freezes where about
+  // four were seen: nearly all the iPhone's own pauses (a still screen, or one that changes once a second), and three
+  // the car's browser stopping this page (22.7 s, 3 s, 5 min). A lone frame between two cases keeps the gap before
+  // the next one from being judged itself (frames flowing on both sides of a gap is the rule).
+  const player18=()=>{const p=new VideoPlayer({getContext(){return null;}},()=>{},()=>{},()=>{});
+    p.state={usesDescription:false,timestampUs:0,frameIntervalUs:16667,decoder:{decode(){},decodeQueueSize:0}};return p;};
+  const told=player18();
+  const frame=(p,t,sentMs,flags={})=>{clock=t;p.arrivals.clear();p.pushFrame({data:new Uint8Array([1]),keyframe:false,sentUs:sentMs*1000,...flags});};
+  frame(told,20_000,2_000);frame(told,20_020,2_020);frame(told,20_940,2_940,{afterPause:true});frame(told,20_960,2_960);  // the iPhone sent nothing new for 920 ms
+  frame(told,21_500,3_500);
+  frame(told,22_100,4_100);frame(told,22_120,4_120);frame(told,22_530,4_530);frame(told,22_550,4_550);  // made in time, 410 ms late on its Wi-Fi
+  frame(told,23_100,5_100);
+  frame(told,23_700,5_700);frame(told,23_720,5_720);frame(told,24_240,5_970,{afterPause:true});frame(told,24_260,5_990);  // the iPhone paused 250 ms, the link 270 more
+  assert.deepEqual(told.takeStalls(),{stalls:2,stallMaxMs:520,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,
+    stallsPhone:1,stallsLink:1,stallPhoneMs:410,stallLinkMs:270,linkMaxMs:270,pauses:1,pauseMaxMs:920,stopped:0,stoppedMaxMs:0},
+    'the iPhone\'s own pause is not counted; its Wi-Fi\'s delay and a link that holds most of a gap are');
+  assert.equal(told.freezesWithin(60_000,24_300),2,'the overlay\'s minute counts the two freezes only');
+  // This page stopped: its timer says so when it runs again (main.ts), before or after the frames that came meanwhile.
+  const paused=player18();
+  paused.pageTick(30_000);frame(paused,30_100,10_100);frame(paused,30_120,10_120);
+  paused.pageTick(33_300,3_200);frame(paused,33_310,13_310,{afterHold:true});frame(paused,33_330,13_330);  // timer first
+  frame(paused,34_000,14_000);paused.pageTick(34_500);paused.pageTick(35_500);
+  frame(paused,36_000,16_000);frame(paused,36_020,16_020);frame(paused,58_700,38_700,{afterHold:true});frame(paused,58_720,38_720);  // frames first
+  paused.pageTick(58_800,23_300);
+  assert.deepEqual(paused.takeStalls(),{stalls:0,stallMaxMs:0,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,linkMaxMs:22680,
+    pauses:0,pauseMaxMs:0,stopped:2,stoppedMaxMs:22680},'a page the browser stopped: no freeze');
+  frame(paused,59_300,39_300);paused.pageTick(59_800);
+  frame(paused,60_000,40_000);frame(paused,60_020,40_020);frame(paused,61_020,40_040);frame(paused,61_040,40_060);
+  assert.deepEqual(paused.takeStalls(),{stalls:1,stallMaxMs:1000,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,
+    stallsPhone:0,stallsLink:1,stallPhoneMs:20,stallLinkMs:980,linkMaxMs:980},'with the timer on time, a late frame is the link\'s');
+  assert.equal(paused.freezesWithin(60_000,61_100),1);
   Object.defineProperty(performance,'now',{value:realNow,configurable:true,writable:true}); }
 { // A decoder slower than the stream (Zeekr 7X, 2026-10-19: 60 fps asked, 504 to 1689 frames queued, seconds behind):
   // the page skips picture frames up to the next keyframe and shows that one at once.
@@ -269,6 +300,10 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
   assert.equal(boxPageUrl('car.example.com',18080,true,'panel'),'http://car.example.com:18080/?night=1&from=panel');
   assert.equal(boxPageUrl('100.96.0.1',80,false,'page'),'http://100.96.0.1/?night=0&from=page');
   assert.equal(boxPageUrl('[fd00::1]',18080,isNight('schedule',at(19,0),false),'page'),'http://[fd00::1]:18080/?night=1&from=page');
+  // 1.8.2: and the 「CarPlay 内容大小」 in use, so the box page is as large as the panel; nothing for another value.
+  assert.equal(boxPageUrl('100.96.0.1',18080,true,'panel',null,85),'http://100.96.0.1:18080/?night=1&from=panel&size=85');
+  assert.equal(boxPageUrl('100.96.0.1',18080,true,'page',null,115),'http://100.96.0.1:18080/?night=1&from=page&size=115');
+  assert.equal(boxPageUrl('100.96.0.1',18080,true,'page',null,75),'http://100.96.0.1:18080/?night=1&from=page');
   assert.equal(panelFromHash('#settings=connection'),'connection');assert.equal(panelFromHash('#settings=display'),'display');
   for(const other of ['','#','#settings','#settings=','#settings=connection&x','#settings=advanced','#net'])assert.equal(panelFromHash(other),null,other);
   // The panel's day colours are the box page's light set, value for value (a box test compares the two files), and
@@ -296,7 +331,7 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
     // own now that CarPlay is drawn at its own size. One rem is the floor of the clamp in both windows (601 and 706
     // CSS px high): 16.667 px, a row's label 20 px, a row 60 px. The compatibility check has the same size.
     { const sheet=css;
-      const [,low,vmin,high]=sheet.match(/\n  font-size:clamp\(([\d.]+)px, ([\d.]+)vmin, ([\d.]+)px\);/).map(Number);
+      const [,low,vmin,high]=sheet.match(/\n  font-size:calc\(clamp\(([\d.]+)px, ([\d.]+)vmin, ([\d.]+)px\) \* var\(--content-scale\)\);/).map(Number);
       const rem=height=>Math.min(high,Math.max(low,vmin*height/100));
       assert.deepEqual([low,vmin,high],[16.667,2.3,24]);
       assert.deepEqual([601,706.5].map(rem),[16.667,16.667],'the Tesla\'s two windows: the same size');
@@ -305,7 +340,20 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
       assert.match(readFileSync(new URL('./index.html',import.meta.url),'utf8'),/\.bc\{[^}]*font-size:17px;font-size:clamp\(16\.667px,2\.3vmin,24px\)/);
       assert.match(sheet,/--t-mono:max\(\.8rem, 16px\)/,'the debug overlay keeps its 16 px in the car');
       assert.match(phone,/#debug-hud \{ font-size:\.8rem; \}/,'and its 13.6 px on a phone');
-      assert.ok(sheet.indexOf('#debug-hud { position:absolute')<sheet.indexOf('@media (max-width:480px)'),'the phone rule comes after the overlay\'s own'); }
+      assert.ok(sheet.indexOf('#debug-hud { position:absolute')<sheet.indexOf('@media (max-width:480px)'),'the phone rule comes after the overlay\'s own');
+      // 1.8.2 (the owner, 2026-12-20): 「小」 comes closest to CarPlay's Smart Display Zoom, where the panel's text stood
+      // 1.2 times CarPlay's. The root size follows 「CarPlay 内容大小」 as CarPlay does: 1.25, 1 or 1/1.2 of 「标准」.
+      const {contentScale}=await load('display-fit');
+      assert.deepEqual([115,100,85,75,undefined].map(contentScale),[1.25,1,1/1.2,1,1],'an unknown size is 「标准」');
+      const label=(height,size)=>Math.round(rem(height)*contentScale(size)*1.2*10)/10, row=(height,size)=>Math.round(rem(height)*contentScale(size)*3.6);
+      assert.deepEqual([label(601,85),row(601,85),label(601,100),row(601,100),label(601,115),row(601,115)],[16.7,50,20,60,25,75],'labels and rows at 小, 标准, 大');
+      assert.match(sheet,/:root \{[^}]*--content-scale:1;/,'1 until the box has said');
+      const head=readFileSync(new URL('./index.html',import.meta.url),'utf8');
+      assert.match(head,/localStorage\.getItem\("f50-content-scale"\);if\(s>=\.5&&s<=2\)document\.documentElement\.style\.setProperty\("--content-scale",String\(s\)\)/,'the last size before the first paint');
+      assert.ok(head.indexOf('f50-content-scale')<head.indexOf('/src/style.css'),'in the head, before the sheet');
+      const mainSource=readFileSync(new URL('./src/main.ts',import.meta.url),'utf8');
+      assert.match(mainSource,/function render\(\) \{\n  applyContentScale\(\);/,'every render applies it');
+      assert.match(mainSource,/saveFlag\('f50-content-scale', scale\)/); }
     assert.doesNotMatch(css,/\.settings-page > \.group-title:first-child/,'a page\'s first heading keeps the heading\'s margin, as the box page\'s categories do');
   }
   // The waiting screen is drawn before the bundle runs, so index.html's head decides day or night by itself. Its few

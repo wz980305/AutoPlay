@@ -21,6 +21,7 @@ class ScreenStreamReadDeadlineTest {
         val cause = AtomicReference<Throwable?>()
         val ended = CountDownLatch(1)
         val frames = LinkedBlockingQueue<ByteArray>()
+        val pauses = LinkedBlockingQueue<Boolean>()
         val sender: Socket
         val receiver: Socket
         val worker: Thread
@@ -32,6 +33,7 @@ class ScreenStreamReadDeadlineTest {
             }
             val listener = object : ScreenStream.Listener {
                 override fun onFrame(naluBytes: ByteArray) { frames.add(naluBytes) }
+                override fun onFrame(naluBytes: ByteArray, afterPause: Boolean) { pauses.add(afterPause); onFrame(naluBytes) }
                 override fun onClosed(cause: Throwable?) { this@Connection.cause.set(cause); ended.countDown() }
             }
             worker = Thread({ screen.serve(receiver, listener) }, "screen-deadline-test").apply { isDaemon = true; start() }
@@ -63,10 +65,12 @@ class ScreenStreamReadDeadlineTest {
         }
     }
 
-    /** A 128-byte header declaring [size] body bytes; [opcode] 255 is ignored by the receiver. */
-    private fun header(size: Int, opcode: Int = 255) = ByteArray(128).also {
+    /** A 128-byte header declaring [size] body bytes; [opcode] 255 is ignored by the receiver. [ntp]: the frame's time in
+     *  the iPhone's clock, bytes 8-15 little-endian. */
+    private fun header(size: Int, opcode: Int = 255, ntp: Long = 0L) = ByteArray(128).also {
         for (i in 0 until 4) it[i] = (size ushr (8 * i)).toByte()
         it[4] = opcode.toByte()
+        for (i in 0 until 8) it[8 + i] = (ntp ushr (8 * i)).toByte()
     }
 
     @Test
@@ -103,6 +107,21 @@ class ScreenStreamReadDeadlineTest {
             Thread.sleep(50)
         }
         assertArrayEquals(byteArrayOf(0, 0, 0, 1, 0x65, 1), c.frames.poll(3, TimeUnit.SECONDS))
+        c.endsCleanly()
+    }
+
+    @Test
+    fun aFrameAfterThePhonesOwnPauseIsPassedOnAsOne() = Connection().use { c ->
+        // 1.8.2: the frame's flag for the page (Wire.FLAG_AFTER_PAUSE) starts here.
+        val nal = byteArrayOf(0, 0, 0, 2, 0x65, 1)
+        fun ntp(millis: Long) = ((100L + millis / 1000) shl 32) or ((millis % 1000) * (1L shl 32) / 1000)
+        fun frame(atMs: Long) = c.send(header(nal.size, opcode = 0, ntp = ntp(atMs)) + nal)
+        frame(0); Thread.sleep(20); frame(20); Thread.sleep(600)
+        frame(620)    // the iPhone's own clock has the 600 ms too: it sent nothing new
+        Thread.sleep(600)
+        frame(640)    // made 20 ms after the one before, 600 ms late: not a pause
+        val told = List(4) { c.pauses.poll(3, TimeUnit.SECONDS) }
+        assertTrue(told.toString(), told == listOf(false, false, true, false))
         c.endsCleanly()
     }
 }

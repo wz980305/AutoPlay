@@ -15,6 +15,8 @@ interface MediaSink {
     fun onVideoCodec(type: Int, codec: VideoCodec) {}
     fun onVideoConfig(type: Int, codecData: ByteArray) {}
     fun onVideoFrame(type: Int, naluBytes: ByteArray) {}
+    /** [afterPause]: the frame ends a pause the iPhone made itself (ScreenStream.Listener, 1.8.2). */
+    fun onVideoFrame(type: Int, naluBytes: ByteArray, afterPause: Boolean) = onVideoFrame(type, naluBytes)
     fun setVideoRecoveryHandler(type: Int, handler: () -> Unit) {}
     fun setVideoDiagnosticHandler(type: Int, handler: (String) -> Unit) {}
     fun onScreenStreamActive(type: Int, active: Boolean) {}
@@ -89,6 +91,7 @@ class CarPlayMediaEngine(
                 override fun onCodec(codec: VideoCodec) = sink.onVideoCodec(type, codec)
                 override fun onConfig(codecData: ByteArray) = sink.onVideoConfig(type, codecData)
                 override fun onFrame(naluBytes: ByteArray) = sink.onVideoFrame(type, naluBytes)
+                override fun onFrame(naluBytes: ByteArray, afterPause: Boolean) = sink.onVideoFrame(type, naluBytes, afterPause)
                 override fun onClosed(cause: Throwable?) {
                     Log.w(
                         TAG,

@@ -341,27 +341,40 @@ def tcp_stats(address, table=None):
 
 
 def kernel_tcp_stats(address, table=None):
-    """The box's established TCP connections with the phone from /proc/net/tcp, the worst of them in one small record
-    (1.7.2): {"n": connections, "rx": bytes the receiver has not read yet, "tx": bytes the phone has not acknowledged
-    yet, "rto": retransmission timeout in ms (200 on a clean link, more as round trips grow or vary), "retr":
-    retransmissions without an answer}. None when the table cannot be read."""
+    """The box's established TCP connections with the phone from the kernel's tables, the worst of them in one small
+    record (1.7.2): {"n": connections, "rx": bytes the receiver has not read yet, "tx": bytes the phone has not
+    acknowledged yet, "rto": retransmission timeout in ms (200 on a clean link, more as round trips grow or vary),
+    "retr": retransmissions without an answer}. None when no table can be read.
+
+    1.8.2: /proc/net/tcp6 as well. The receiver is Java, and Java opens its sockets as IPv6 ones that take IPv4 too: the
+    kernel lists their connections in tcp6, each IPv4 address as ::ffff:a.b.c.d. Read from tcp alone, the phone's and
+    the car's connections were 0 in every sample of the drives of 2026-12-20 (1,550 of them, 1.8.0 and 1.8.1) while
+    both were connected throughout, so the car was never pinged (its ping waits for a connection)."""
     import socket
     import struct
     if table is None:
-        try:
-            table = Path("/proc/net/tcp").read_text()
-        except OSError:
+        tables = []
+        for name in ("tcp", "tcp6"):
+            try:
+                tables.append(Path("/proc/net", name).read_text())
+            except OSError:
+                continue
+        if not tables:
             return None
+        table = "\n".join(tables)
     try:
-        # The kernel prints each address as the 32-bit number it holds, in this machine's byte order.
-        wanted = "%08X" % struct.unpack("=I", socket.inet_aton(address))[0]
+        # The kernel prints each address as the 32-bit numbers it holds, in this machine's byte order: one for IPv4,
+        # four for IPv6, of which an IPv4 address in an IPv6 socket is 0, 0, the ffff word and the IPv4 one.
+        word = "%08X" % struct.unpack("=I", socket.inet_aton(address))[0]
     except OSError:
         return None
+    wanted = {word, "0" * 16 + "%08X" % struct.unpack("=I", b"\x00\x00\xff\xff")[0] + word}
     found = []
     for line in table.splitlines()[1:]:
         fields = line.split()
         # sl local remote st tx_queue:rx_queue tr:when retrnsmt uid timeout inode ref sk rto ato qack cwnd ssthresh
-        if len(fields) < 10 or fields[3] != "01" or fields[2].split(":")[0] != wanted:   # 01: established
+        # (a second table's own heading has "st" there, not "01", and is passed over like any other line)
+        if len(fields) < 10 or fields[3] != "01" or fields[2].split(":")[0] not in wanted:   # 01: established
             continue
         tx, _, rx = fields[4].partition(":")
         entry = {"rx": int(rx, 16), "tx": int(tx, 16), "retr": int(fields[6], 16)}

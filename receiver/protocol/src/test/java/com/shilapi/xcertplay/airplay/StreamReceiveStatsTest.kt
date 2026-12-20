@@ -95,4 +95,27 @@ class StreamReceiveStatsTest {
         untimed.flush(ended = true)
         assertTrue(plain.single(), plain.single().endsWith("ended=true stalls=1 srcStalls=0 upStalls=0 srcMaxMs=0 upMaxMs=0"))
     }
+
+    @Test fun aFrameThatEndsAPauseOfTheIphonesOwnIsMarked() {
+        // 1.8.2: the page is told, and does not count the gap as a freeze. The drives of 2026-12-20: 251 of the box's
+        // 265 freezes were the iPhone sending nothing new (a still screen, or one that changes once a second).
+        var clock = 1_000_000_000L
+        val stats = StreamReceiveStats("video", {}) { clock }
+        var sender = 0L
+        fun ntp(millis: Long) = ((100L + millis / 1000) shl 32) or ((millis % 1000) * (1L shl 32) / 1000)
+        fun frame(afterMs: Long, senderStepMs: Long = afterMs, timed: Boolean = true): Boolean {
+            stats.reading(); clock += afterMs * 1_000_000; sender += senderStepMs
+            stats.received(1000)
+            return stats.frameTime(if (timed) ntp(sender) else 0L).also { stats.processed() }
+        }
+        assertFalse("the first frame ends no gap", frame(0))
+        assertFalse(frame(25))
+        assertTrue("a still screen: the iPhone's own time has the gap", frame(950))
+        assertFalse("made in time and late on the way: a freeze, not a pause", frame(400, senderStepMs = 25))
+        assertTrue("most of the gap is the iPhone's", frame(300, senderStepMs = 160))
+        assertFalse("less than half of it is", frame(300, senderStepMs = 140))
+        assertTrue("half a freeze is enough to be told", frame(130))
+        assertFalse("a shorter gap is never the end of a freeze", frame(120))
+        assertFalse("without the iPhone's times nothing is said", frame(900, timed = false))
+    }
 }

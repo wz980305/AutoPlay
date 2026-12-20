@@ -56,6 +56,13 @@ class HeldBackFlagTest {
         assertEquals("the keyframe after them says frames were held back", 1 or Wire.FLAG_AFTER_HOLD.toInt(), flags())
         hub.broadcastVideoFrame(0, false, byteArrayOf(6))
         assertEquals("and the next one no longer", 0, flags())
+        // 1.8.2: a frame after the iPhone's own pause says so to every page, and through the bridge from the stream.
+        hub.broadcastVideoFrame(0, false, byteArrayOf(7), afterPause = true)
+        assertEquals(Wire.FLAG_AFTER_PAUSE.toInt(), flags())
+        WebBridge(hub).onVideoFrame(0, byteArrayOf(0, 0, 0, 1, 0x41, 8), afterPause = true)
+        assertEquals("the bridge passes it on", Wire.FLAG_AFTER_PAUSE.toInt(), flags())
+        WebBridge(hub).onVideoFrame(0, byteArrayOf(0, 0, 0, 1, 0x41, 9))
+        assertEquals("a frame from elsewhere: no pause", 0, flags())
         queue.close()
     }
 }

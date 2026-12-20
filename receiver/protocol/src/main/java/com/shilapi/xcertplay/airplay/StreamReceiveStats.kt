@@ -52,8 +52,12 @@ internal class StreamReceiveStats(
     }
 
     /** One video frame, just received ([received] was called for it): its time in the sender's clock ([ntp], 32.32
-     *  fixed point; 0 or a step back is ignored). */
-    fun frameTime(ntp: Long) {
+     *  fixed point; 0 or a step back is ignored). True when the frame ends a pause the iPhone made itself (1.8.2): the
+     *  gap before it was over [PAUSE_NS] and its own time stepped by at least half of it, the rule the freeze split
+     *  below uses. The page is told (Wire.FLAG_AFTER_PAUSE) and does not count such a gap as a freeze: the drives of
+     *  2026-12-20 showed 251 of the box's 265 "freezes" to be the iPhone sending nothing new, on a still screen or one
+     *  that changes once a second (srcMaxMs mostly 0.7-1 s, 15 over 5 s, up to 24 s). */
+    fun frameTime(ntp: Long): Boolean {
         val last = lastFrameTime
         var stepUs = -1L
         if (ntp != 0L && last != 0L && java.lang.Long.compareUnsigned(ntp, last) > 0) {
@@ -76,6 +80,7 @@ internal class StreamReceiveStats(
         }
         gapsNs = longArrayOf(heldNs, gapNs)
         heldStepUs = stepUs
+        return gapNs != Long.MAX_VALUE && gapNs > PAUSE_NS && stepUs >= 0 && stepUs * 1000 >= gapNs / 2
     }
 
     fun processed() {
@@ -105,6 +110,8 @@ internal class StreamReceiveStats(
     private companion object {
         const val FLOWING_NS = 60_000_000L
         const val FREEZE_NS = 250_000_000L
+        /** Half of a freeze: a frame after a shorter gap is never the end of one, whatever the page adds to it. */
+        const val PAUSE_NS = FREEZE_NS / 2
         /** A 32.32 fixed-point interval (seconds, fraction) in µs. */
         fun ntpToMicros(value: Long): Long = (value ushr 32) * 1_000_000L + ((value and 0xffffffffL) * 1_000_000L ushr 32)
     }

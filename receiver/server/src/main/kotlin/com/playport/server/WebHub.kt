@@ -223,8 +223,9 @@ class WebHub(
         broadcastBinary(frame)
     }
 
-    fun broadcastVideoFrame(type: Int, keyframe: Boolean, naluBytes: ByteArray) {
-        val frame = Wire.videoFrame(type, keyframe, naluBytes, System.nanoTime() / 1000)
+    /** [afterPause]: the frame ends a pause the iPhone made itself (1.8.2); every page is told (Wire.FLAG_AFTER_PAUSE). */
+    fun broadcastVideoFrame(type: Int, keyframe: Boolean, naluBytes: ByteArray, afterPause: Boolean = false) {
+        val frame = Wire.videoFrame(type, keyframe, naluBytes, System.nanoTime() / 1000, afterPause)
         for (client in clients) {
             if (!client.lag.open(System.nanoTime(), client.queuedBytes.get())) {
                 // The page is behind: no picture until it catches up, then a fresh keyframe (below).
