@@ -22,29 +22,28 @@ internal class AirPlayIapTunnelStream(
     private val pending = ArrayDeque<ByteArray>()
     private var pendingBytes = 0
     private var closed = false
+    private var woken = false
     private var terminalFailure: Throwable? = null
     private var closeLocation: String? = null
 
     fun listen(): Int = tunnel.listen(
         object : IapTunnel.Listener {
             override fun onOpen(remoteAddress: String?) {
-                session.logTrace(
-                    "AirPlay iAP tunnel connected remote=${remoteAddress ?: "unknown"}",
-                )
+                session.logTrace { "AirPlay iAP tunnel connected remote=${remoteAddress ?: "unknown"}" }
             }
 
             override fun onIap(bytes: ByteArray) = offer(bytes)
 
             override fun onDebug(message: String) {
-                session.logTrace(message)
+                session.logTrace { message }
             }
 
             override fun onClosed(cause: Throwable?) {
-                session.logTrace(
+                session.logTrace {
                     "AirPlay iAP tunnel closed cause=" +
                         "${cause?.javaClass?.simpleName ?: "peer EOF"}: " +
-                        "${cause?.message ?: "no detail"}",
-                )
+                        "${cause?.message ?: "no detail"}"
+                }
                 val shouldCloseSession = markFailed(cause)
                 if (shouldCloseSession) session.close()
             }
@@ -78,6 +77,10 @@ internal class AirPlayIapTunnelStream(
                 takePendingLocked(maxBytes)?.let { return it }
                 throwTerminalFailureLocked()
                 if (closed) return EMPTY
+                if (woken) {
+                    woken = false
+                    return null
+                }
                 val remainingNanos = deadlineNanos - System.nanoTime()
                 if (remainingNanos <= 0) return null
                 try {
@@ -90,6 +93,13 @@ internal class AirPlayIapTunnelStream(
                     return null
                 }
             }
+        }
+    }
+
+    override fun wake() {
+        synchronized(lock) {
+            woken = true
+            lock.notifyAll()
         }
     }
 

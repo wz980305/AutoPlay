@@ -2,14 +2,8 @@ package com.playport.server
 
 import com.shilapi.xcertplay.airplay.PairingStore
 import java.io.ByteArrayOutputStream
-import java.nio.ByteBuffer
-import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption.ATOMIC_MOVE
-import java.nio.file.StandardCopyOption.REPLACE_EXISTING
-import java.nio.file.StandardOpenOption.READ
-import java.nio.file.StandardOpenOption.WRITE
 import java.util.Properties
 
 /** Durable pairing snapshots. Never promote an empty/corrupt primary to the known-good backup. */
@@ -30,11 +24,10 @@ internal class PairingFileStore(private val directory: Path) {
                 val previous = Properties().apply { putAll(properties) }
                 properties.setProperty(identifier, key.joinToString("") { "%02x".format(it) })
                 runCatching {
-                    Files.createDirectories(directory)
                     // On the first pairing both copies contain the new identity. On subsequent writes the
                     // backup is our previous validated in-memory snapshot, never the possibly corrupt disk file.
-                    atomicWrite(backup, if (previous.isEmpty) properties else previous)
-                    atomicWrite(file, properties)
+                    writeDurably(backup, text(if (previous.isEmpty) properties else previous))
+                    writeDurably(file, text(properties))
                 }.onFailure { log.warn("pairings not saved: {}", it.message) }
             }
         }
@@ -54,20 +47,6 @@ internal class PairingFileStore(private val directory: Path) {
         return ByteArray(32) { value.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
     }
 
-    private fun atomicWrite(destination: Path, properties: Properties) {
-        val temporary = Files.createTempFile(directory, ".pairings-", ".tmp")
-        try {
-            val bytes = ByteArrayOutputStream().also { properties.store(it, "AutoPlay paired controllers") }.toByteArray()
-            FileChannel.open(temporary, WRITE).use { channel ->
-                val buffer = ByteBuffer.wrap(bytes)
-                while (buffer.hasRemaining()) channel.write(buffer)
-                channel.force(true)
-            }
-            Files.move(temporary, destination, REPLACE_EXISTING, ATOMIC_MOVE)
-            // The rename itself also needs to reach persistent storage on the F50's Linux filesystem.
-            FileChannel.open(directory, READ).use { it.force(true) }
-        } finally {
-            Files.deleteIfExists(temporary)
-        }
-    }
+    private fun text(properties: Properties): ByteArray =
+        ByteArrayOutputStream().also { properties.store(it, "AutoPlay paired controllers") }.toByteArray()
 }

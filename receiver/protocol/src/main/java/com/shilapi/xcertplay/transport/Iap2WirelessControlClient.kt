@@ -30,6 +30,8 @@ class Iap2WirelessControlClient(
         onReady: () -> Unit = {},
         onIncoming: (Iap2Frame) -> Unit = {},
         onProgress: (String) -> Unit = {},
+        /** The box is identified, then authenticated: the two steps before [onReady]. */
+        onStage: (Iap2WirelessControlStage) -> Unit = {},
     ): Iap2WirelessControlResult {
         require(identification.wireless != null) {
             "Wireless control requires an Iap2IdentificationConfig with wireless transport"
@@ -50,9 +52,11 @@ class Iap2WirelessControlClient(
         Iap2IdentificationClient(session).identify(identified, requireRemaining(deadlineNanos))
         onProgress("iap2 identification accepted")
         var stage = Iap2WirelessControlStage.IDENTIFIED
+        onStage(stage)
 
         mfi.run(session, requireRemaining(deadlineNanos), onProgress)
         stage = Iap2WirelessControlStage.AUTHENTICATED
+        onStage(stage)
         onProgress("iap2 authentication accepted")
 
         for (subscription in Iap2ControlMessages.subscriptions()) {

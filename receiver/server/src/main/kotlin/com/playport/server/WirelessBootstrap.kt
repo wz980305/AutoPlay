@@ -5,6 +5,7 @@ import com.shilapi.xcertplay.mfi.Iap2MfiAuthenticationClient
 import com.shilapi.xcertplay.transport.Iap2IdentificationConfig
 import com.shilapi.xcertplay.transport.Iap2WirelessCarPlayEndpoint
 import com.shilapi.xcertplay.transport.Iap2WirelessControlClient
+import com.shilapi.xcertplay.transport.Iap2WirelessControlStage
 import com.shilapi.xcertplay.transport.Iap2WirelessControlTerminal
 import com.shilapi.xcertplay.transport.Iap2WirelessIdentification
 import java.io.Closeable
@@ -69,9 +70,11 @@ class WirelessBootstrap(private val server: CarPlayServer) : Closeable {
             if (stopped) return
             log.info("wireless bootstrap: iPhone={} hostBt={} wifi={} ch={}", deviceAddress, hostBluetoothMac, wifi.ssid, wifi.channel)
 
+            val times = StepTimes(listOf("Bluetooth", "identification", "sign-in"))
             val stream = synchronized(this) {
                 if (stopped) return
-                BluetoothBridge.open(bridgePath, deviceAddress).also { bridgeProcess = it }
+                BluetoothBridge.open(bridgePath, deviceAddress) { if ("RFCOMM connected" in it) times.done("Bluetooth") }
+                    .also { bridgeProcess = it }
             }
             val channel = Iap2Session.openWireless(stream, traceContext = "wireless-rfcomm", onTrace = { log.debug(it) })
             log.info("wireless iAP2 CSM channel opened over RFCOMM")
@@ -107,10 +110,12 @@ class WirelessBootstrap(private val server: CarPlayServer) : Closeable {
                 endpoint = endpoint,
                 timeoutMillis = Iap2WirelessControlClient.NO_TIMEOUT_MILLIS,
                 onReady = {
-                    log.info("wireless bootstrap accepted by the iPhone; waiting for the Wi-Fi handoff")
+                    times.done("sign-in")
+                    log.info("wireless bootstrap accepted by the iPhone; waiting for the Wi-Fi handoff ({})", times)
                     server.handoffAccepted()
                 },
                 onProgress = { log.debug("wireless $it") },
+                onStage = { if (it == Iap2WirelessControlStage.IDENTIFIED) times.done("identification") },
             )
             if (!stopped) {
                 when (result.terminal) {
@@ -171,10 +176,10 @@ object BluetoothBridge {
     }.onFailure { log.warn("paired-device lookup failed: {}", it.message) }
         .getOrNull()
 
-    fun open(bridgePath: Path, deviceAddress: String): ProcessByteStream {
+    fun open(bridgePath: Path, deviceAddress: String, onLine: (String) -> Unit = {}): ProcessByteStream {
         val process = ProcessBuilder(bridgePath.toString(), "--address", deviceAddress)
             .redirectErrorStream(false)
             .start()
-        return ProcessByteStream(process, "bt-bridge")
+        return ProcessByteStream(process, "bt-bridge", onLine)
     }
 }

@@ -2,8 +2,6 @@ package com.playport.server
 
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.nio.file.attribute.PosixFilePermission
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -140,35 +138,11 @@ class ConfigStore(private val stateDir: Path) {
         }.getOrNull()
     }
 
+    /** A power cut right after saving once left an empty config.json that stopped every later start (2026-10-11). */
+    @Synchronized
     fun save(config: PersistentConfig) {
-        runCatching {
-            Files.createDirectories(stateDir)
-            val temporary = stateDir.resolve("$FILE_NAME.tmp")
-            // Flushed before the rename: a power cut right after saving left an empty config.json that
-            // stopped every later start (2026-10-11).
-            java.nio.channels.FileChannel.open(
-                temporary,
-                java.nio.file.StandardOpenOption.CREATE,
-                java.nio.file.StandardOpenOption.WRITE,
-                java.nio.file.StandardOpenOption.TRUNCATE_EXISTING,
-            ).use { channel ->
-                channel.write(java.nio.ByteBuffer.wrap(json.encodeToString(PersistentConfig.serializer(), config).toByteArray()))
-                channel.force(true)
-            }
-            restrictToOwner(temporary)
-            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING)
-        }
-    }
-
-    private fun restrictToOwner(path: Path) {
-        try {
-            Files.setPosixFilePermissions(
-                path,
-                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            )
-        } catch (_: UnsupportedOperationException) {
-            // Non-POSIX filesystems keep default permissions.
-        }
+        runCatching { writeDurably(file, json.encodeToString(PersistentConfig.serializer(), config).toByteArray()) }
+            .onFailure { org.slf4j.LoggerFactory.getLogger("playport").warn("settings not saved: {}", it.toString()) }
     }
 
     private companion object {

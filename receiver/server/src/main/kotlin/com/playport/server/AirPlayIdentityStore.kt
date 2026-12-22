@@ -1,11 +1,9 @@
 package com.playport.server
 
 import com.shilapi.xcertplay.airplay.AirPlayIdentity
+import java.io.ByteArrayOutputStream
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
-import java.nio.file.attribute.PosixFilePermission
 
 /** Persists the long-term Ed25519 AirPlay identity under the state directory. */
 object AirPlayIdentityStore {
@@ -30,24 +28,10 @@ object AirPlayIdentityStore {
             setProperty("publicKey", identity.publicKey.toHex())
             setProperty("pairingId", identity.pairingId)
         }
-        val temporary = stateDir.resolve("$FILE_NAME.tmp")
-        Files.newOutputStream(temporary, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING).use { output ->
-            properties.store(output, "playport AirPlay identity - keep this file secret")
-        }
-        restrictToOwner(temporary)
-        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING)
+        // Flushed: written once, at the first start, and every iPhone pairs with this key. Lost to a power cut soon
+        // after, the box became another accessory and none of them came back by itself.
+        writeDurably(file, ByteArrayOutputStream().also { properties.store(it, "playport AirPlay identity - keep this file secret") }.toByteArray())
         return identity
-    }
-
-    private fun restrictToOwner(file: Path) {
-        try {
-            Files.setPosixFilePermissions(
-                file,
-                setOf(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE),
-            )
-        } catch (_: UnsupportedOperationException) {
-            // Non-POSIX filesystems keep default permissions.
-        }
     }
 
     private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
