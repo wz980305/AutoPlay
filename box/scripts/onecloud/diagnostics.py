@@ -38,6 +38,11 @@ KEEP = re.compile(r"viewer stats|Receive: (video|audio)|session (active|ended)|d
                   r"|CarPlay app states"
                   # Review 2026-12-04: the receiver ends a session whose iPhone has left the Wi-Fi (StationWatch).
                   r"|left the access point")
+# The supervisor's own lines (review 2026-12-22): when each part of a start was ready and when one was started again.
+# None of them was in the record, so what a slow start waited for had to be worked out from the receiver's. The others
+# name the Wi-Fi and stay on the box (state/logs).
+KEEP_SUPERVISOR = re.compile(r"^boot |^receiver (relaunch|exited|answers no)|^bluetooth helper|^hci0 |^Bluetooth adapter"
+                             r"|^update journal|^fatal")
 LINE_CHARS = 300
 # The page's own report is the longest line and its end is what explains a frozen picture (stalls, lag, revived,
 # location); cut at 300 it ended in the middle of "height" (1.4.3).
@@ -564,6 +569,13 @@ def keep(lines, limit=MAX_LINES):
     return kept[-limit:]
 
 
+def keep_supervisor(lines, limit=MAX_LINES):
+    """The supervisor's lines worth keeping. Its log goes on over a restart of the service within one boot; the first
+    read of a new one begins at that start, or the lines of the one before it came a second time."""
+    begin = max((index for index, line in enumerate(lines) if re.match(r"boot \S+ supervisor start", line)), default=0)
+    return [short_macs(line.strip()[:LINE_CHARS]) for line in lines[begin:] if KEEP_SUPERVISOR.search(line)][-limit:]
+
+
 CLOCK_STEP = 30   # s: a change of the wall clock against the uptime that gets a line of its own
 
 
@@ -573,8 +585,9 @@ def clock_offset():
 
 
 def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=INTERVAL, state: Path = None,
-          program: Path = Path(__file__).resolve().parent):
+          program: Path = Path(__file__).resolve().parent, supervisor_log: Path = None):
     tail = LogTail(receiver_log)
+    supervisor_tail = LogTail(supervisor_log) if supervisor_log else None
     # The release this box runs opens every start, so a user's diagnostics say it (2026-10-20: a box still on the
     # image's 2026.10.15 program was only told apart by the viewer's build stamp).
     log.append({"event": "start", "wall": round(time.time()), "uptime": round(time.monotonic(), 1),
@@ -634,6 +647,9 @@ def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=
                 lines = keep(tail.read())
                 if lines:
                     record["log"] = lines
+                lines = keep_supervisor(supervisor_tail.read()) if supervisor_tail else []
+                if lines:
+                    record["supervisor"] = lines
                 log.append(record)
             except Exception as error:   # diagnostics must never take the service down
                 print(f"diagnostics skipped: {type(error).__name__}", flush=True)

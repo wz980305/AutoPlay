@@ -179,7 +179,7 @@ class BluetoothManagerTests(unittest.TestCase):
         self.said = []
         self.hci = Path(self.tmp.name) / "hci0"
         self.manager = sup.BluetoothManager(self.platform, Path("/opt/autoplay"), Path(self.tmp.name), self.status,
-                                            self.said.append, clock=self.clock, hci=self.hci)
+                                            self.said.append, clock=self.clock, hci=self.hci, pause=self.clock.advance)
 
     def power_cycle(self, result):
         """One tick that runs a power attempt (in its thread) and the tick that reads it."""
@@ -189,6 +189,8 @@ class BluetoothManagerTests(unittest.TestCase):
         self.manager.tick()
 
     def test_retries_power_in_the_background_with_backoff_and_reports(self):
+        """An adapter that is there and refuses: tried all the time while the helper comes up, then ever less often."""
+        self.hci.mkdir()
         self.manager.start()
         self.assertEqual(self.platform.started[0][0], "bluetooth")
         self.assertEqual(self.status.state("bluetooth"), "starting")
@@ -207,11 +209,55 @@ class BluetoothManagerTests(unittest.TestCase):
         self.clock.advance(60)
         powered = []
         self.manager.on_powered = lambda: powered.append(True)
-        self.hci.mkdir()
         self.power_cycle(True)
         self.assertTrue(self.manager.powered)
         self.assertEqual(self.status.state("bluetooth"), "on")
         self.assertEqual(powered, [True], "the receiver is relaunched with wireless")
+
+    def test_powers_the_adapter_as_soon_as_the_helper_has_brought_it_up(self):
+        """hci0 is there 6 s after the helper's start and bluetoothd half a second later. The first try used to be
+        spent before either, and the next one came 10 s after it (review 2026-12-22)."""
+        def pause(seconds):
+            self.clock.advance(seconds)
+            if self.clock.now >= 1006 and not self.hci.exists():
+                self.hci.mkdir()
+        self.manager.pause = pause
+        self.platform.run = Path(self.tmp.name)
+        (Path(self.tmp.name) / "bluetooth.log").write_text("Marlin3 Bluetooth reset (quick) in 0.28 s\nF50 Bluetooth ready\n")
+        self.platform.power_results = [False, False, True]
+        self.manager.start()
+        self.manager.tick()
+        wait_threads(self.manager, "attempt")
+        self.manager.tick()
+        self.assertTrue(self.manager.powered)
+        self.assertEqual(self.said, ["boot 1006.50s Bluetooth powered (controller there at 1006.00s, reset quick in 0.28 s)"])
+        self.assertEqual(sup.controller_reset("Marlin3 Bluetooth reset (with the vendor's waits) in 3.52 s\n"),
+                         ", reset with the vendor's waits in 3.52 s")
+        self.assertEqual(sup.controller_reset(""), "")
+
+    def test_a_wait_for_the_adapter_ends_with_its_helper(self):
+        """The helper exits while its adapter is waited for: the one started after it gets a wait of its own."""
+        going, over = threading.Event(), threading.Event()
+        def pause(_):
+            going.set()
+            over.wait(5)
+        self.manager.pause = pause
+        self.manager.start()
+        self.manager.tick()
+        self.assertTrue(going.wait(5))
+        waiting = self.manager.attempt[0]
+        self.platform.child("bluetooth").returncode = 1
+        self.manager.tick()
+        self.clock.advance(5)
+        self.manager.tick()   # the helper starts again
+        over.set()
+        waiting.join(5)
+        self.assertFalse(waiting.is_alive())
+        self.manager.pause = self.clock.advance
+        self.manager.tick()   # the old wait's result is dropped
+        self.hci.mkdir()
+        self.power_cycle(True)
+        self.assertTrue(self.manager.powered)
 
     def test_helper_exit_restarts_only_the_helper_with_a_reason(self):
         (Path(self.tmp.name) / "bluetooth.log").write_text("F50 Bluetooth ready\nbtattach exited with 1\n")
@@ -257,7 +303,7 @@ class BluetoothManagerTests(unittest.TestCase):
     def test_success_from_an_exited_helper_does_not_mark_the_new_helper_powered(self):
         self.manager.start()
         done = threading.Thread(target=lambda: None); done.start(); done.join()
-        self.manager.attempt = (done, [True], self.manager.generation)
+        self.manager.attempt = (done, [(1000.0, 1001.0)], self.manager.generation)
         self.platform.child('bluetooth').returncode = 1
         self.manager.tick()
         self.clock.advance(5)
@@ -265,6 +311,25 @@ class BluetoothManagerTests(unittest.TestCase):
         self.manager.tick()
         self.assertFalse(self.manager.powered)
         self.assertEqual(self.status.state('bluetooth'), 'starting')
+
+
+class StartTimesTests(unittest.TestCase):
+    """How long the box had been up when this service's turn came, for the diagnostics (review 2026-12-22)."""
+    def test_reads_the_start_of_this_process_and_of_a_named_one(self):
+        with tempfile.TemporaryDirectory() as root:
+            proc = Path(root)
+            tick = sup.os.sysconf("SC_CLK_TCK")
+            for pid, name, seconds in ((1, "procd", 1), (300, "netifd", 9.8), (4000, "a (b) netifd", 50), (4100, "netifd", 60)):
+                (proc / str(pid)).mkdir()
+                fields = ["S"] + ["0"] * 18 + [str(int(seconds * tick))] + ["0"] * 5
+                (proc / str(pid) / "stat").write_text(f"{pid} ({name}) " + " ".join(fields))
+            (proc / "self").mkdir()
+            (proc / "self/stat").write_text((proc / "4000/stat").read_text())
+            (proc / "4200").mkdir()   # a process that ended while it was being read
+            self.assertEqual(sup.started_at("netifd", proc), 9.8)
+            self.assertEqual(sup.started_at(None, proc), 50)
+            self.assertIsNone(sup.started_at("hostapd", proc))
+        self.assertRegex(sup.start_times(), r"^ \(process \d+\.\d\ds(, netifd \d+\.\d\ds)?\)$")
 
 
 class ReceiverManagerTests(unittest.TestCase):

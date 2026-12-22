@@ -222,6 +222,18 @@ class OpenWrtOfflineTests(unittest.TestCase):
             tesla.OfflineChecks(directory, run).restore()
             self.assertFalse(controller.path.exists(), 'recovery after a supervisor crash')
 
+    def test_a_restore_that_failed_does_not_cost_the_owners_values(self):
+        """A run cut off by the power leaves its journal and its fields; when they cannot be put back at the next start
+        (dnsmasq will not restart), the fields read then are AutoPlay's own and must not take the journal's place."""
+        with tempfile.TemporaryDirectory() as directory:
+            run = Mock(return_value=Mock(stdout=json.dumps({'values': SECTIONS}), returncode=0))
+            tesla.OfflineChecks(directory, run).enable(NETWORK, NAME, PORT)
+            ours = json.loads(json.dumps(SECTIONS))
+            ours['dns']['address'] = ['/connman.vn.cloud.tesla.cn/100.96.0.2']
+            again = tesla.OfflineChecks(directory, Mock(return_value=Mock(stdout=json.dumps({'values': ours}), returncode=0)))
+            again.enable(NETWORK, NAME, PORT)
+            self.assertEqual(json.loads(again.path.read_text())['before']['dns.address'], ['/old.example/192.0.2.1'])
+
     def test_status_has_no_reconnect_advice(self):
         with tempfile.TemporaryDirectory() as root:
             run = Mock(return_value=Mock(stdout=json.dumps({'values': SECTIONS}), returncode=0))

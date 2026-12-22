@@ -4,8 +4,9 @@ The box has no CA of its own any more (tesla_only_box_delta.md D7): a Tesla cann
 (PlayPort TlsCertificate.kt) makes itself a self-signed certificate with the bind address in its SAN whenever no
 keystore exists, which is all the unverified IP route needs. What stays is the certificate of one's own: the
 Let's Encrypt chain own_domain.py obtains for the own name (DuckDNS or DNSPod), wrapped into the PKCS12 keystore the receiver
-loads (alias and password "playport", fixed in its source). When that certificate is gone or has run out, the
-keystore is deleted so that the receiver self-signs again instead of serving an expired chain.
+loads (alias and password "playport", fixed in its source). When that certificate is gone or has run out, that
+keystore is deleted so that the receiver self-signs again instead of serving an expired chain. The receiver's own
+self-signed keystore is left alone.
 """
 import hashlib
 import json
@@ -63,7 +64,13 @@ def own_certificate(state: Path):
 
 def ensure_keystore(state: Path):
     """Keep the receiver's keystore in step with the certificate of one's own. Returns True when the keystore
-    was written or removed, i.e. the receiver has to restart to pick the change up (it reads it once)."""
+    was written or removed, i.e. the receiver has to restart to pick the change up (it reads it once).
+
+    The marker says that the keystore is made from that certificate. Without one the keystore is the receiver's own,
+    self-signed. Until 1.8.2 that one was removed too: the receiver, started before the Wi-Fi is up, had just made it
+    when this was asked the second time, so on every box without a name of its own each start stopped the receiver
+    again and started another, with another certificate for the browser to be told about (found by running the whole
+    box in a lab, review 2026-12-22)."""
     state = Path(state).resolve()   # openssl runs in a scratch directory
     marker = state / "tls" / "leaf.san.json"
     keystore = keystore_path(state)
@@ -76,7 +83,8 @@ def ensure_keystore(state: Path):
         marker.write_text(wanted)
         return True
     # No certificate of one's own (none yet, removed, or run out): the receiver self-signs for the bind address.
-    changed = keystore.exists() or marker.exists()
+    if not marker.exists():
+        return False
     keystore.unlink(missing_ok=True)
     marker.unlink(missing_ok=True)
-    return changed
+    return True

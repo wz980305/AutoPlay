@@ -79,6 +79,7 @@ SHARED_LAN = state_files.SHARED_LAN                     # 100.96.0.1/24, set by 
 BLUETOOTH_BUS = f"unix:path={RUN}/bluetooth/system_bus_socket"   # board_zte_f50.py's private D-Bus
 RECHECK_EVERY = 10      # seconds between looks at the Wi-Fi handed to the iPhone and the other slow checks
 TICK = 2                # seconds between child polls
+BLUETOOTH_COMING_UP = 30   # seconds after the Bluetooth helper's start in which the adapter is looked for all the time
 STATUS_FILE = RUN / "status.json"
 WAN_UP_FILE = RUN / "wan-up"       # touched by the hotplug scripts (openwrt/autoplay/files/hotplug-*)
 AP_FILE = RUN / "ap-interface"     # the access point the iPhone joins, for the receiver (name_access_point)
@@ -310,6 +311,29 @@ def receiver_command(root, network, handoff_file, viewer, idle_release, wireless
         + ([] if wireless else ["--no-wireless"]) + (["--bind-wait", "120"] if wait else [])
 
 
+def started_at(name=None, proc=Path("/proc")):
+    """When a process began, in seconds since the kernel's start: this one, or the first called `name`. None when
+    there is none."""
+    entries = [proc / "self"] if name is None else sorted(
+        (path for path in proc.iterdir() if path.name.isdigit()), key=lambda path: int(path.name))
+    for entry in entries:
+        try:
+            text = (entry / "stat").read_text()
+            if name is None or text[text.index("(") + 1:text.rindex(")")] == name:
+                return int(text[text.rindex(")") + 2:].split()[19]) / os.sysconf("SC_CLK_TCK")
+        except (OSError, ValueError, IndexError):
+            continue   # it ended while being read
+    return None
+
+
+def start_times():
+    """" (process 17.21s, netifd 9.80s)": how long OpenWrt's own services, started one after the other, had the box to
+    themselves before this one (init script START=99), and how long this one took to get here."""
+    known = [(label, started_at(name)) for label, name in (("process", None), ("netifd", "netifd"))]
+    said = ", ".join(f"{label} {at:.2f}s" for label, at in known if at is not None)
+    return f" ({said})" if said else ""
+
+
 # Reason codes -------------------------------------------------------------------------------------------
 
 HELPER_REASONS = [   # the board helper's last log line -> a reason word for the status (board_zte_f50.py)
@@ -332,6 +356,13 @@ def helper_reason(log_text, code=None):
             if re.search(pattern, line):
                 return word
     return f"helper-exit-{code}" if code is not None else "helper-exit"
+
+
+def controller_reset(log_text):
+    """What the helper says about the controller's reset (board_zte_f50.reset_controller): ", reset quick in 0.28 s",
+    or with the vendor's waits, some 3 s longer. "" when it does not say."""
+    found = re.findall(r"^Marlin3 Bluetooth reset \((.+)\) in ([\d.]+) s", log_text or "", re.M)
+    return f", reset {found[-1][0]} in {found[-1][1]} s" if found else ""
 
 
 BRIDGE_REASON = re.compile(r"bt-bridge: (?:reason=([a-z-]+)|(RFCOMM connected))")
@@ -391,13 +422,13 @@ def phone_state(presence, devices_count=None, reasons=()):
 
 class BluetoothManager:
     """The F50's Bluetooth: the board helper (dbus-daemon, btattach, bluetoothd) as a child restarted on its own,
-    and the adapter powered in the background with 10, 20, 40, then 60 s between tries for as long as the
-    service runs (reliability_audit #2). `on_powered` is called (from the main thread, in tick) when the adapter
-    comes up after the receiver was started without it."""
+    and the adapter powered in the background: as soon as the helper has brought it up (power_once), then with 10,
+    20, 40 and 60 s between tries for as long as the service runs (reliability_audit #2). `on_powered` is called
+    (from the main thread, in tick) when the adapter comes up after the receiver was started without it."""
 
-    def __init__(self, platform, root, state, status, say, clock=time.monotonic, hci=HCI):
+    def __init__(self, platform, root, state, status, say, clock=time.monotonic, hci=HCI, pause=time.sleep):
         self.platform, self.root, self.state, self.status, self.say = platform, root, state, status, say
-        self.clock, self.hci = clock, hci
+        self.clock, self.hci, self.pause = clock, hci, pause
         self.restarter = supervision.Restarter("bluetooth", first=5.0, cap=60.0, degraded_after=5, clock=clock)
         self.schedule = supervision.Schedule(clock=clock)
         self.powered = False
@@ -425,11 +456,25 @@ class BluetoothManager:
         return self.hci.exists()
 
     def power_once(self):
-        """One attempt to power the adapter (D-Bus to bluetoothd, up to ~30 s): run off the main loop."""
-        try:
-            return bool(self.platform.power_bluetooth())
-        except (subprocess.SubprocessError, OSError):
-            return False
+        """Power the adapter (D-Bus to bluetoothd, up to ~30 s); run off the main loop. When hci0 was there and when
+        it was on, or None.
+
+        For BLUETOOTH_COMING_UP seconds after the helper's start this waits for the controller and tries again every
+        quarter of a second. The first try used to come right after the start, long before there was an adapter to
+        power, and the next one 10 s later: in all eight starts without a phone on the drives of December 2026 the
+        adapter lay there ready for 5 to 6 s, with the first invitation waiting for it (review 2026-12-22)."""
+        generation, until, seen = self.generation, self.helper_started_at + BLUETOOTH_COMING_UP, None
+        while True:
+            if seen is None and self.hci_present():
+                seen = self.clock()
+            try:
+                if seen is not None and self.platform.power_bluetooth():
+                    return seen, self.clock()
+            except (subprocess.SubprocessError, OSError):
+                pass
+            if self.clock() >= until or generation != self.generation:
+                return None
+            self.pause(0.25)
 
     def tick(self):
         child = self.helper()
@@ -475,7 +520,9 @@ class BluetoothManager:
                 self.powered = True
                 self.schedule.reset()
                 self.status.set("bluetooth", "on", None)
-                self.say(f"boot {self.clock():.2f}s bluetooth powered")
+                seen, powered = result[0]
+                self.say(f"boot {powered:.2f}s Bluetooth powered (controller there at {seen:.2f}s"
+                         f"{controller_reset(log_tail(self.platform.run / 'bluetooth.log'))})")
                 if self.on_powered:
                     self.on_powered()
                 return
@@ -743,8 +790,7 @@ def main():
         status.set("phone", phone, reason, active=presence.get("active"))
 
     try:
-        offline_checks.restore()  # a crashed run's uci dhcp fields go back before they are written again
-        mark("supervisor start")
+        mark("supervisor start" + start_times())
         # Full logs on the SD card (bounded, flushed every minute and on errors), so that a drive can be
         # analysed after the power is cut.
         mirror = diagnostics.LogMirror(state / "logs", RUN, platform.boot_id())
@@ -753,8 +799,10 @@ def main():
         platform.before_start = mirror.renew
 
         # Bluetooth at once, beside the Wi-Fi: the F50's controller takes ~10 s to come up, about as long as
-        # its Wi-Fi. The board helper is always ours (the F50 is the only target).
+        # its Wi-Fi. The board helper is always ours (the F50 is the only target). The tick has the adapter waited for
+        # from now on, also when the Wi-Fi below turns out to be up already.
         bluetooth.start()
+        bluetooth.tick()
 
         # The JVM needs several seconds before it first invites the iPhone: start it on what the Wi-Fi
         # configuration says while the radio comes up, and check it against the live Wi-Fi below.
@@ -764,7 +812,12 @@ def main():
             if early:
                 ensure_keystore(state)
                 receiver.launch(early, True, wait=True)
-                mark(f"receiver launched early for {early['ssid']}")
+                mark("receiver launched early")
+
+        # The DHCP fields of a run that was cut off go back before they are written again: after every power cut, so at
+        # every start in a car. A dozen processes and a restart of dnsmasq, which Bluetooth and the receiver used to
+        # wait for (review 2026-12-22); neither needs any of it.
+        guard["tesla"](offline_checks.restore)
 
         # The Wi-Fi comes up some seconds after procd starts us; wait for it rather than fail. The settings page
         # opens meanwhile, so that a Wi-Fi that never comes up (the router's own switched off) still leaves a page
@@ -800,7 +853,7 @@ def main():
             raise InterruptedError("Service stopping")
         status.pop("warning", None)
         wifi_status(network)
-        mark(f"Wi-Fi {network['ssid']} up on channel {network['channel']}")
+        mark(f"Wi-Fi up on channel {network['channel']}")
         address = network["address"]
         platform.interface, platform.ap_interface = network["device"], network["ifname"]
         name_access_point(network)
@@ -833,7 +886,7 @@ def main():
             maintainer[0].start()
         guard["tesla"](tesla_status)
         diagnostics.start(stopped, diagnostics.DiagLog(state / "diag"), RUN / "receiver.log", platform, status,
-                          state=state)
+                          state=state, supervisor_log=RUN / "supervisor.log")
         # A new release is looked for once a day and only shown (LuCI, settings page); nothing installs by itself.
         threading.Thread(target=update.checker, args=(root, stopped, config["update_check"] != "0"),
                          name="update-check", daemon=True).start()
@@ -845,6 +898,7 @@ def main():
         bluetooth.on_powered = on_powered
 
         if have_identity:
+            bluetooth.tick()   # what the adapter did meanwhile, for the line below
             wireless = bluetooth.powered
             # A renewed certificate needs a new receiver: it reads the keystore once (audit A6).
             if early and plan_of(early) == plan_of(network) and not renewed:
@@ -906,7 +960,9 @@ def main():
         stopped.set()
         for worker in maintainer:
             worker.join(10)   # acme.sh is stopped first: no signer left running into the restarted service
-        offline_checks.restore()
+        # Guarded: a dnsmasq that would not restart left the receiver and Bluetooth running without a supervisor, in
+        # the way of the next one's.
+        guard["tesla"](offline_checks.restore)
         settings.stop()
         platform.stop_all()
         say("AutoPlay services stopped")
