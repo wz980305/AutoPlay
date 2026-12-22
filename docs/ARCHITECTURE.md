@@ -27,7 +27,7 @@ procd
  └─ /etc/init.d/autoplay (S99)  →  python3 /opt/autoplay/supervisor_openwrt.py     守护（supervision.py：分组件重启、退避、降级态）；
       │                                                                             设置页 :18080（含 /status.json）；诊断；升级检查；特斯拉常驻应答；DuckDNS / DNSPod 证书；状态模型
       ├─ BluetoothManager → python3 board_zte_f50.py                                 F50 蓝牙：dbus-daemon(私有总线) + btattach(/dev/ttyBT0) + bluetoothd(/opt/autoplay-bluez)
-      │                                                                             上电失败 10/20/40 秒重试，之后每 60 秒；原因词进 status.json 的 bluetooth 域
+      │                                                                             芯片一出现就上电（启动后 30 秒内每 0.25 秒看一次，2026-12-22），失败按 10/20/40 秒重试，之后每 60 秒；原因词进 status.json 的 bluetooth 域
       ├─ ReceiverManager → python3 run-receiver.py → java (Temurin 21, -Xmx384m, AppCDS, ExitOnOOM)   接收端（PlayPort 分叉）
       │     ├─ mDNS _airplay._tcp                                                   iPhone 发现
       │     ├─ :7000  AirPlay RTSP（配对、/info、SETUP）+ 视频 TCP 流 + 音频 UDP     ← iPhone
@@ -85,13 +85,15 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
 | `starting` | `sessionActive:true`、首帧前 | "iPhone 已连接，正在接收画面…" | — |
 | `renegotiating` | 显示设置变更 / 自动适配 | 上一帧调暗 + "正在按新窗口重新连接 CarPlay（约 5 秒）" | — |
 | `live` | 首帧解码 | 画面；非全屏时一条细状态栏（状态点、夜间标记） | CarPlay |
-| `recovering` | 链路断开（`reset(hold)` / `wake`） | 保留画面 + 40% 遮罩 + 居中常驻「正在重新连接，触控已暂停」，无超时 | 等待，8 秒后可刷新 |
+| `recovering` | 链路断开（`reset(hold)` / `wake`），前提是断开时屏幕上有画面 | 保留画面 + 40% 遮罩 + 居中常驻「正在重新连接，触控已暂停」，最多 8 秒（只算页面醒着的时间），之后换成「正在重新连接」和要检查的事。2026-12-22 以前每次重试失败都把 8 秒重新算起，盒子不回来就一直压着最后一帧 | 等待 |
 | `paused-by-box` | LagGate 关闸 | 状态栏小标签"画面暂停（车机变慢）" | — |
 | `busy` | 另一个页面在用（需服务端新消息） | "另一块屏幕正在显示 CarPlay" + 接管 | 接管 |
 | `box-restarting` | 等盒子应答的轮询 | "盒子正在重启/更新，页面将自动刷新" + 已等待 | — |
 | `overheating` | 状态通道 thermal | "盒子过热，已降低画质 / 已暂停" | — |
 | `error` | `{title, action, detail}` | 标题 + 动作 ≥22px，64px 按钮，详情折叠 | 重试 / 关闭 |
 | `night`（修饰） | 「夜间模式」此刻的结果（日落到日出 / 跟随系统 / 始终白天 / 始终夜间；1.6.4 以前第一项是定时 18:30–06:30，见 ADR-23） | CarPlay 的深浅色随之切换（`docs/TESLA.md` §5）；1.5.0 起等待画面、设置面板和盒子设置页也分日间、夜间两套颜色（§4.3），画面四周和画面上的提示始终深色 | 设置里切换 |
+
+链路是否还在，看盒子有没有说话：盒子在每条链路上每 0.2 秒发一个 `mark`，有没有 CarPlay 都发。页面在前台、链路开着而 8 秒什么都没收到，就换一条新的（2026-12-22 以前只有显示着 CarPlay 的页面检查，停在 `waiting-iphone` 的页面要等浏览器自己的 TCP 检查，45 秒以上）。`scripts/check-link.mjs` 在真实浏览器里让一台假盒子断电、不回来、又回来，核对这几种情况。
 
 0.1.0 已实现的：`recovering`（保留画面 + 遮罩 + 常驻提示）、`renegotiating`、`live-muted`（整宽底部解锁条，只在 AudioContext 挂起且确实收到页面要播的流时显示）、`connecting-box`/`box-unreachable`/`waiting-iphone`/`starting` 的提示语由 `src/status.ts` 按状态派生（含已等待秒数、盒子失联时隐藏"添加 iPhone"）、`unsupported` 的驾驶者可读双语检测页。还没有的：`busy`、`box-restarting`、`overheating`、`paused-by-box` 的显示，以及从盒子的 `status.json` 派生 `waiting-iphone` 的原因——这是下一步（ROADMAP 第 2–3 周）。`mic-blocked` 在特斯拉专属形态下不存在（不提供麦克风）。
 

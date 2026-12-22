@@ -31,7 +31,7 @@
 ## 三、发一个版本
 
 1. 代码、测试、文档就绪；版本号在五处一致（`receiver/build.gradle.kts`、`receiver/server/.../Main.kt` 的兜底串、`receiver/web/package.json`（和 lock）、`openwrt/autoplay/Makefile` 的 `PKG_VERSION`、`openwrt/luci-app-autoplay/Makefile` 的 `autoplay (>=…)`）；`CHANGELOG.md` 有 `## [X.Y.Z]` 小节——它就是盒子设置页上显示的"这一版改了什么"。`box/scripts/release.sh` 的第 1 步检查这些。
-2. 推到 `main`。工作流 `.github/workflows/release.yml` 对每次推送跑全部测试并**完整构建**（接收端 Gradle、网页、程序包、五个架构的 JRE 包、清单），但不签名、不发布；产物作为 workflow artifact 保留 14 天，可以下载来手动装。构建失败就在这里看到。
+2. 推到 `main`。工作流 `.github/workflows/release.yml` 对每次推送跑全部测试并**完整构建**（接收端 Gradle、网页、程序包、五个架构的 JRE 包、清单），但不签名、不发布；产物作为 workflow artifact 保留 14 天，可以下载来手动装。构建失败就在这里看到。2026-12-22 起构建好的东西当场再用三遍：程序包在整台盒子的实验室里从开机跑到画面，网页服务按浏览器的方式问一遍，投屏页在 Chrome 里对着一台断电的盒子（`docs/TEST.md`）。之后的 handover 作业把 publish 作业签名之前的步骤走一遍（`release.sh --check-built`），以前这一段只在发布当天才第一次运行。
 3. 打标签 `vX.Y.Z` 并推送（GitHub Desktop：History → 右键该提交 → Create Tag… → Push origin）。同一个工作流再跑一遍：build 作业照常构建（没有私钥），之后 publish 作业取这次构建的产物，`release.sh --publish-built` 核对每个文件的哈希、用这棵树重做说明和清单，用 secret 里的私钥签清单和 SHA256SUMS、用仓库里的公钥反验一次（secret 和公钥不配就失败）、`gh release create` 把所有文件挂上去。私钥只在 publish 作业里，它不跑 Gradle、npm、pip 和 Docker（2026-12-04 审查）。
 4. 看 Actions 页面绿了，Release 页面有 14 个文件。盒子在下一次每日检查（开机 2 分钟后一次，之后每 24 小时）时显示"有新版本"，车主在设置页或 LuCI 点「立即升级」。
 
@@ -40,6 +40,7 @@
 ```sh
 sh box/scripts/release.sh 1.8.2                       # 只构建到 out/release-1.8.2，不发布
 AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.2 --publish
+sh box/scripts/release.sh 1.8.2 out/release-1.8.2 --check-built     # 已经构建好的：只核对，不签名、不发布，不需要私钥
 # 已经构建好的（例如 Actions 里下载的 artifact，解到 out/release-1.8.2）：只核对、签名、发布，不再构建
 AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.2 out/release-1.8.2 --publish-built
 ```
@@ -48,7 +49,7 @@ AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.2
 
 每天一次 `update.py check`：取清单、验签、和 `apk info` 里装着的版本比较，结果写到 `state/update-check.json`，设置页和 LuCI 显示。点「立即升级」→ `update.py install`（独立于服务进程）：
 
-1. 先下载**当前版本**的三个包（JRE 版本没变就不下载）并用签过名的 SHA256SUMS 核对——这是退路，没有退路不升级；
+1. 先下载**当前版本**的三个包并用签过名的 SHA256SUMS 核对——这是退路，没有退路不升级。新版本换了 JRE 时，当前的 JRE 包也一起下载，退回时一起装回（未发布，ADR-28 第 4 点。1.8.2 及以前的升级程序不带它，所以换 JRE 要等盒子先装上有这一条的版本）；
 2. 下载新版本的包，逐个核对清单里的 SHA-256 和大小；
 3. `apk add --simulate` 看计划，计划里出现内核、kmod 或 bluez 就停（F50 跑的是厂商 5.4 内核）；
 4. 备份配对、证书、设置到 `/opt/autoplay-update-backup.tar.gz`；

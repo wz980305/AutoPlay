@@ -22,9 +22,23 @@ cd box && python3 -m unittest discover -s tests/bluetooth       # 45 个，1 个
 cd box && python3 -m unittest discover -s tests/net             # 需要 root、nft、ip、unshare、pyroute2；缺一样就跳过。2026-11-22 起 CI 也跑，在那里跳过算失败
 # 同一目录的 test_keep_plumbing.py：一个命名空间里用真的 ip 和 nft，把 100.96.0.2 和规则表清掉，看 OfflineChecks.keep() 补不补得回来、会不会装两遍
 # 同样的两个命名空间，盒子一侧换成接收端真正的网页服务（Ktor/Netty、TLS，`LabServeTest`），车一侧用 curl 和 WebSocket 握手
-# 经 https://<域名>/ 和 :18443 各问一遍，再从别的网站、http 来源、别的端口、错令牌问一遍（必须被拒绝）。Ktor 升级后重跑。
-(cd receiver && ./gradlew :server:test) && sudo python3 box/tests/net/receiver_lab.py   # 17 行，全 ok 时退出码 0；CI 不跑
+# 经 https://<域名>/ 和 :18443 各问一遍，再从别的网站、http 来源、别的端口、错令牌问一遍（必须被拒绝）。
+(cd receiver && ./gradlew :server:test) && sudo python3 box/tests/net/receiver_lab.py   # 17 行，全 ok 时退出码 0；2026-12-22 起 CI 也跑
 ```
+
+### 整台盒子（2026-12-22，ADR-28）
+
+```sh
+cd receiver && ./gradlew :server:installDist :server:testClasses && (cd web && npm run build) && cd ..
+sudo python3 box/tests/lab/box_lab.py                  # 这棵树的文件，约 70 秒
+sudo python3 box/tests/lab/box_lab.py BUNDLE.tar       # 构建好的程序包，发布流程对每次构建这样跑
+```
+
+两个网络命名空间当盒子和车。盒子一侧是盒子自己的程序：守护程序、接收端（启动参数和 AppCDS 档案与盒子相同，Java 按 `openwrt/autoplay-jre` 的模块清单裁剪，缺模块在这里就会失败）、蓝牙桥、找手机的脚本、设置页、内核里的规则、诊断记录。替身有蓝牙芯片和 BlueZ（`board_stand_in.py`）、`uci`、`ubus`、`iw`、`logread` 和一份临时生成的配件身份。车一侧是模拟的 iPhone 和投屏页（`LabDrive.kt`）：接受邀请、连上热点、建立 CarPlay、收到画面、触摸一次、换一次大小。盒子断电再启动一遍。
+
+打印一条时间线，全部发生且没有超时的退出码是 0。核对的时间：蓝牙芯片出现后 1.5 秒内上电、10 秒内 CarPlay 就绪，换大小后 6 秒内重新就绪。还核对接收端没有重启过、两次启动用同一张证书、诊断记录里有各步的时刻而没有热点名、密码、令牌和蓝牙地址。
+
+这不是在 F50、iPhone 或者特斯拉上的测试。真的芯片、手机和 Wi-Fi 要用多久，在这里是假定的数。需要 root、`unshare`、`ip`、`nft`、`dbus-daemon`、`openssl` 和 JDK 21（`jlink`），跑这棵树的文件时还要 `dbus-next`。
 
 测试身份全是合成数据。裁剪前后的基线在 `box/docs/TEST-BASELINE.md`（375 → 225 是删掉的 Debian/N1/有线/STA 测试减去新模块的测试；1.2.0 为 263，删除上游刷机脚本及其 4 个测试文件后为 238，1.3.0 起仍为 238，1.4.0 为 239，1.4.1 为 243，1.4.2 为 249，1.4.3 为 256，1.5.0 为 269，1.5.1 为 270，1.5.3 为 276）。
 
@@ -56,6 +70,15 @@ CHROME=/path/to/chromium node scripts/check-pixels.mjs [out-dir]              # 
 ```
 
 构建出来的页面在真的 Chromium 里跑，窗口按 `--force-device-scale-factor` 缩放（Playwright 自己的 `deviceScaleFactor` 给不出真实的设备像素数）。盒子的 HTTP 和 WebSocket 是假的，解码器换成画一个像素宽黑白竖线的假解码器，截图按设备像素读回来数有多少列和画的一样。核对的内容：特斯拉的窗口（773×601，1.53 倍，1183×920 个设备像素）里 1.8.0 的流被拉伸，页面要 1184×920 和 205 毫米并且只要一次，换流后 1183 列都和画的一样。触摸落在手指下面的那个流像素。iPhone 停 330 毫秒和链路扣住 330 毫秒各记在自己一边。第一次连接（解码还没证明够快）出 774×602 并缩放。另外 6 个窗口（1 倍到 2 倍）能对上的都对上，全宽窗口仍缩放。
+
+### 盒子断电时的投屏页（2026-12-22）
+
+```sh
+cd receiver/web && npm run build:offline
+CHROME=/path/to/chromium node scripts/check-link.mjs                          # 约 1 分钟，发布流程对每次构建也跑
+```
+
+构建出来的页面在真的 Chromium 里对着一台假盒子。盒子断电时原有的连接不再说话，新的连接打不开，网页服务不应答。核对三件事。停在「等待 iPhone」时断电 6 秒，页面约 8 秒后换新连接，CarPlay 出现。显示着 CarPlay 时断电，约 9 秒后压暗画面并提示，再过约 9 秒换成「正在重新连接」和要检查的事，盒子回来后画面回来，页面没有多载入一次。CarPlay 已经结束后连接断开，直接是「正在重新连接」，没有黑屏。
 
 五个检查脚本（`check`、`check-car`、`check-browser`、`check-runtime`，0.1.1 起；`check-location`，1.4.0；`check-audio` 随页面音频于 1.3.0 删除）用 `typescript` 即时编译被测模块，在 Node 里模拟 DOM 表面：输入控制器（含 30ms 最短按压、补发抬起、抬起前补发最后位置（1.4.1）、绝不聚焦画布）、向盒子请求的期限（1.4.1，`ask-box.ts`）、车载模式和特斯拉默认值、状态提示（`status.ts`）、页内选项表、浏览器检测、车辆定位（特斯拉浏览器的占位精度与常数时间戳、GCJ-02 与特斯拉自己的换算对照、一次只读一个位置、页面隐藏时不读）。`check-flac.mjs` 随有线代码删除。这三步在 0.1.0 合并时都通过。
 
@@ -145,6 +168,12 @@ sh -n openwrt/autoplay/files/autoplay.init && sh -n box/scripts/build-bundle.sh
 18. 面板随大小缩放（2026-12-20，ADR-27 第 1 点）：「CarPlay 内容大小」分别选「小」「标准」「大」，每次应用后面板的字应和 CarPlay 列表的字一样高，「小」时一行约 13 毫米。从面板打开「AutoPlay 设置」，页面应和面板一样大。关掉车机浏览器再打开投屏页，面板一出来就是这一档的大小，不先大后小。
 
 19. 卡顿只记看得见的（2026-12-20，ADR-27 第 2、3 点）：打开「显示调试信息」，停在主屏或音乐播放页不动 1 分钟，「一分钟内卡顿」应保持 0，是白色。下载诊断记录，`viewer stats` 里应有 `pauses`，采样里 `tcp_car` 的 `n` 应大于 0，并有 `ping.car`。
+
+20. 开机的快慢（2026-12-22，ADR-28）：隔夜之后上车，或者给盒子断电再通电，连上 CarPlay 后下载诊断记录。每次启动应有一串 `supervisor`：`boot … supervisor start (process …s, netifd …s)`、`receiver launched early`、`Bluetooth powered (controller there at …s, …)`、`Wi-Fi up on channel …`。第一次邀请（`wireless bootstrap:`）应在蓝牙上电之后 1 秒以内。`accepted by the iPhone` 一行括号里是蓝牙、识别、登录各用了几秒，`CarPlay session active` 一行是 iPhone 连上热点和建立会话各用了几秒。12 月 20 日的两次启动从上电到出画面是 40.8 和 49.2 秒。
+
+21. 断电又来电（2026-12-22）：车机停在「等待 iPhone」时拔掉盒子的电，约 8 秒后页面应写「正在重新连接」和要检查的事，插回去之后页面自己连上，不用刷新。CarPlay 开着时再试一次：画面约 8 秒后压暗，再过约 8 秒换成同一句话。
+
+22. 重新连接的快慢（2026-12-22）：在「显示」里换一次「CarPlay 内容大小」点「应用」，看画面多久回来，以前约 5 秒。换三次，iPhone 每次都应自己回来。盒子现在同时收尾和邀请，若有一次没有回来，把诊断记录留下。
 
 技术路径 §八的问题：
 
