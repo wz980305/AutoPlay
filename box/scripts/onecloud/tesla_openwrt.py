@@ -209,6 +209,9 @@ class OfflineChecks:
         sections = self.sections()
         alias, fields = offline_fields(sections, network['network'], str(network['address']), own_name)
         before = {key: sections[key.split('.')[0]].get(key.split('.')[1]) for key in fields}
+        # A journal still here was not put back (restore failed at the start): it has the owner's values, the
+        # configuration read just now has ours.
+        before.update((state_files.load_json(self.path, None) or {}).get('before', {}))
         state_files.save_json(self.path, {'before': before, 'alias': alias, 'device': network['device']})
         try:
             self.command(['ip', 'addr', 'add', alias + '/32', 'dev', network['device']])

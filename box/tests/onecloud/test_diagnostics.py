@@ -121,6 +121,19 @@ class DiagLogTests(unittest.TestCase):
         self.assertEqual(diagnostics.keep([line]), ['984 [wireless-bootstrap] INFO wireless - wireless bootstrap: '
                                                     'iPhone=..00:11 hostBt=..00:22 wifi=- ch=149'])
 
+    def test_the_supervisors_own_stamps_are_kept_from_this_start_on_and_without_the_wifis_name(self):
+        """What a start waited for: none of it was in the record, only the receiver's own lines (review 2026-12-22)."""
+        lines = ['boot 17.90s supervisor start', 'boot 30.10s Bluetooth powered', 'restarting: Wi-Fi changed',
+                 'boot 80.00s supervisor start (process 79.41s, netifd 9.80s)', 'boot 80.40s receiver launched early',
+                 'waiting: Wi-Fi My Car is not up yet',
+                 'boot 84.10s Wi-Fi up on channel 149', 'AutoPlay services started on My Car (100.96.0.1, channel 149)',
+                 'boot 86.25s Bluetooth powered', 'receiver exited with 1; restart in 2 s',
+                 'receiver relaunch: live Wi-Fi or certificate', 'bluetooth helper exited (daemon-exit); restart in 5 s']
+        self.assertEqual(diagnostics.keep_supervisor(lines), [lines[i] for i in (3, 4, 6, 8, 9, 10, 11)])
+        self.assertEqual(diagnostics.keep_supervisor(['receiver answers no HTTP for 30 s: restarting it']),
+                         ['receiver answers no HTTP for 30 s: restarting it'], 'a later read has no start in it')
+        self.assertEqual(diagnostics.keep_supervisor([]), [])
+
     def test_a_warning_brings_the_exception_written_under_it(self):
         # 2026-12-01 and 2026-12-05: "TLS handshake failed:" and nothing more; the cause was on the next lines (1.7.2).
         lines = ['23129812 [eventLoopGroupProxy-3-4] WARN io.netty.handler.ssl.ApplicationProtocolNegotiationHandler - '
@@ -210,7 +223,10 @@ class DiagLogTests(unittest.TestCase):
         log = diagnostics.DiagLog(self.dir)
         program = Path(self.tmp.name) / 'program'; program.mkdir()
         (program / 'version.txt').write_text('2026.10.20\n')
-        diagnostics.start(stopped, log, receiver, Platform(), {'mode': 'sta'}, interval=0.05, program=program)
+        supervisor = Path(self.tmp.name) / 'supervisor.log'
+        supervisor.write_text('boot 17.90s supervisor start\nwaiting: Wi-Fi My Car is not up yet\n')
+        diagnostics.start(stopped, log, receiver, Platform(), {'mode': 'sta'}, interval=0.05, program=program,
+                          supervisor_log=supervisor)
         for _ in range(100):
             if len(log.text().splitlines()) >= 2:
                 break
@@ -223,6 +239,7 @@ class DiagLogTests(unittest.TestCase):
         self.assertEqual(records[1]['mode'], 'sta')
         self.assertEqual(records[1]['link'], {'signal': -60})
         self.assertEqual(records[1]['log'], ['x WARN something'])
+        self.assertEqual(records[1]['supervisor'], ['boot 17.90s supervisor start'])
 
 
 

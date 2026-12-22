@@ -1,5 +1,6 @@
 package com.playport.server
 
+import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.net.InetAddress
 import java.nio.file.Files
@@ -7,6 +8,7 @@ import java.nio.file.Path
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.Security
+import java.security.cert.X509Certificate
 import java.util.Date
 import org.bouncycastle.asn1.x500.X500Name
 import org.bouncycastle.asn1.x509.Extension
@@ -27,6 +29,7 @@ import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 object TlsCertificate {
     private const val ALIAS = "playport"
     private const val FILE_NAME = "tls-keystore.p12"
+    private const val SUBJECT = "CN=playport"
     private val PASSWORD = "playport".toCharArray()
 
     data class Material(val keyStore: KeyStore, val alias: String, val password: CharArray)
@@ -37,18 +40,25 @@ object TlsCertificate {
             val existing = runCatching {
                 val keyStore = KeyStore.getInstance("PKCS12")
                 Files.newInputStream(file).use { keyStore.load(it, PASSWORD) }
-                if (keyStore.containsAlias(ALIAS)) Material(keyStore, ALIAS, PASSWORD) else null
+                if (keyStore.containsAlias(ALIAS) && covers(keyStore.getCertificate(ALIAS) as X509Certificate, addresses)) Material(keyStore, ALIAS, PASSWORD) else null
             }.getOrNull()
             if (existing != null) return existing
         }
         return generate(file, addresses)
     }
 
+    /** Whether the certificate still fits: one's own always, the one made here only for the addresses it was made for. */
+    private fun covers(certificate: X509Certificate, addresses: List<InetAddress>): Boolean {
+        if (certificate.subjectX500Principal.name != SUBJECT || certificate.issuerX500Principal.name != SUBJECT) return true
+        val names = certificate.subjectAlternativeNames.orEmpty().map { it[1].toString() }
+        return addresses.all { it.hostAddress in names }
+    }
+
     private fun generate(file: Path, addresses: List<InetAddress>): Material {
         Security.addProvider(BouncyCastleProvider())
         val keyPair = KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair()
         val now = System.currentTimeMillis()
-        val subject = X500Name("CN=playport")
+        val subject = X500Name(SUBJECT)
         val builder = JcaX509v3CertificateBuilder(
             subject,
             BigInteger.valueOf(now),
@@ -71,8 +81,7 @@ object TlsCertificate {
         val keyStore = KeyStore.getInstance("PKCS12")
         keyStore.load(null, null)
         keyStore.setKeyEntry(ALIAS, keyPair.private, PASSWORD, arrayOf(certificate))
-        Files.createDirectories(file.parent)
-        Files.newOutputStream(file).use { keyStore.store(it, PASSWORD) }
+        writeDurably(file, ByteArrayOutputStream().also { keyStore.store(it, PASSWORD) }.toByteArray())
         return Material(keyStore, ALIAS, PASSWORD)
     }
 }

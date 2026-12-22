@@ -44,6 +44,19 @@ class OwnCertificateTests(unittest.TestCase):
         self.assertFalse(boxnet.keystore_path(self.state).exists())
         self.assertFalse((self.state / "tls" / "ca.key").exists())
 
+    def test_the_receivers_own_certificate_stays(self):
+        """Made by the receiver between the two looks of a start: it was removed, and the receiver started again, at
+        every start of a box without a name of its own."""
+        self.assertFalse(boxnet.ensure_keystore(self.state))
+        keystore = boxnet.keystore_path(self.state)
+        keystore.parent.mkdir(parents=True)
+        keystore.write_bytes(b"self-signed")
+        self.assertFalse(boxnet.ensure_keystore(self.state), "nothing for the receiver to restart for")
+        self.assertEqual(keystore.read_bytes(), b"self-signed")
+        self.own(60)   # the first certificate of one's own takes its place
+        self.assertTrue(boxnet.ensure_keystore(self.state))
+        self.assertRegex(self.served(), r"car\.example")
+
     def test_a_valid_certificate_of_ones_own_is_served(self):
         self.own(60)
         self.assertTrue(boxnet.ensure_keystore(self.state))

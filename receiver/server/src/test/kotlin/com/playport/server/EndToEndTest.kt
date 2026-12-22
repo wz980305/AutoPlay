@@ -1,12 +1,8 @@
 package com.playport.server
 
-import com.shilapi.xcertplay.airplay.BplistCodec
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
 import kotlinx.coroutines.runBlocking
-import org.bouncycastle.asn1.x500.X500Name
-import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
-import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -15,26 +11,16 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.ByteArrayOutputStream
 import java.io.Closeable
-import java.math.BigInteger
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
-import java.net.http.WebSocket
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.file.Files
-import java.security.KeyPairGenerator
-import java.security.spec.ECGenParameterSpec
-import java.util.Date
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionStage
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
@@ -52,7 +38,7 @@ class EndToEndTest {
     private val open = ArrayList<Closeable>()
     private var httpPort = 0
 
-    @Before fun identity() = accessoryIdentity()
+    @Before fun identity() = LabIdentity.write(config.mfiDirectory)
 
     /** The receiver as the box runs it, but on loopback and without the box's phone helper. */
     private fun start(config: ServerConfig = this.config) {
@@ -68,70 +54,9 @@ class EndToEndTest {
         dir.toFile().deleteRecursively()
     }
 
-    /** A throwaway accessory key and self-signed certificate: nothing an iPhone would accept. */
-    private fun accessoryIdentity() {
-        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
-        val name = X500Name("CN=AutoPlay synthetic test only")
-        val certificate = JcaX509v3CertificateBuilder(name, BigInteger.ONE, Date(0), Date(4102444800000L), name, pair.public)
-            .build(JcaContentSignerBuilder("SHA256withECDSA").build(pair.private))
-        val directory = Files.createDirectories(config.mfiDirectory)
-        Files.write(directory.resolve("identity.pk8"), pair.private.encoded)
-        Files.write(directory.resolve("certificate.p7b"), certificate.encoded)
-    }
-
     private fun phone(keys: LabPhone.Keys = LabPhone.Keys()) = LabPhone(loopback, airPlayPort, keys).also { open.add(it) }
 
-    /** A page: what it was sent, and what it says. It answers the box's marks at once, as main.ts does. */
-    private inner class Page : WebSocket.Listener, Closeable {
-        val text = LinkedBlockingQueue<String>()
-        val frames = LinkedBlockingQueue<Pair<ByteArray, Long>>()
-        private val parts = ByteArrayOutputStream()
-        private val words = StringBuilder()
-        private var sending: CompletableFuture<*> = CompletableFuture.completedFuture(null)
-        val gone = CountDownLatch(1)
-        private val socket: WebSocket = HttpClient.newHttpClient().newWebSocketBuilder()
-            .buildAsync(URI("ws://127.0.0.1:$httpPort/ws?token=$TOKEN&page=lab"), this).get(5, TimeUnit.SECONDS)
-
-        override fun onOpen(ws: WebSocket) = ws.request(Long.MAX_VALUE)
-        override fun onText(ws: WebSocket, data: CharSequence, last: Boolean): CompletionStage<*>? {
-            words.append(data)
-            if (!last) return null
-            val message = words.toString().also { words.clear() }
-            val mark = Regex("""\{"type":"mark","mark":(\d+)\}""").matchEntire(message)
-            if (mark != null) send(ws, """{"type":"ack","mark":${mark.groupValues[1]}}""") else text.add(message)
-            return null
-        }
-        /** One after the other: this client refuses a message while another is on its way. */
-        @Synchronized private fun send(ws: WebSocket, json: String) = sending.thenCompose { ws.sendText(json, true) }.also { sending = it }
-        override fun onClose(ws: WebSocket, code: Int, reason: String): CompletionStage<*>? { gone.countDown(); return null }
-        override fun onError(ws: WebSocket, error: Throwable) = gone.countDown()
-        override fun onBinary(ws: WebSocket, data: ByteBuffer, last: Boolean): CompletionStage<*>? {
-            parts.write(ByteArray(data.remaining()).also { data.get(it) })
-            if (last) frames.add(parts.toByteArray().also { parts.reset() } to System.nanoTime())
-            return null
-        }
-        fun say(json: String) { send(socket, json).get(5, TimeUnit.SECONDS) }
-        /** The next message of [kind] (Wire's first byte), or null within [millis]. */
-        fun next(kind: Byte, millis: Long = 3_000): Pair<ByteArray, Long>? {
-            val deadline = System.nanoTime() + millis * 1_000_000
-            while (true) {
-                val left = deadline - System.nanoTime()
-                val frame = (if (left > 0) frames.poll(left, TimeUnit.NANOSECONDS) else null) ?: return null
-                if (frame.first[0] == kind) return frame
-            }
-        }
-        fun says(part: String, millis: Long = 3_000): String? {
-            val deadline = System.nanoTime() + millis * 1_000_000
-            while (true) {
-                val left = deadline - System.nanoTime()
-                val message = (if (left > 0) text.poll(left, TimeUnit.NANOSECONDS) else null) ?: return null
-                if (part in message) return message
-            }
-        }
-        override fun close() = socket.abort()
-    }
-
-    private fun page() = Page().also { open.add(it) }
+    private fun page() = LabPage(URI("ws://127.0.0.1:$httpPort/ws?token=$TOKEN&page=lab")).also { open.add(it) }
 
     /** From the connection to a running session, the order an iPhone goes in. */
     private fun connect(phone: LabPhone, pair: Boolean = true): LabPhone.Screen {
@@ -159,26 +84,26 @@ class EndToEndTest {
         assertNotNull("the page hears of the session", page.says("\"sessionActive\":true"))
 
         // The size the page is told is the one the phone was told, and the codec record is the phone's.
-        val setup = page.next(Wire.VIDEO_CONFIG)!!.first
+        val setup = page.next(Wire.VIDEO_CONFIG)!!
         assertArrayEquals(LabPhone.AVCC, setup.copyOfRange(setup.size - LabPhone.AVCC.size, setup.size))
 
         // A key frame, then a delta 33 ms later: Annex B, in order, marked.
         screen.frame(byteArrayOf(0x65, 1, 2, 3), 0)
-        val key = page.next(Wire.VIDEO_FRAME)!!.first
+        val key = page.next(Wire.VIDEO_FRAME)!!
         assertEquals(Wire.FLAG_KEYFRAME.toInt(), key[2].toInt() and 1)
         assertArrayEquals(byteArrayOf(0, 0, 0, 1, 0x65, 1, 2, 3), key.copyOfRange(11, key.size))
         Thread.sleep(33)
         screen.frame(byteArrayOf(0x41, 9), 33)
-        val delta = page.next(Wire.VIDEO_FRAME)!!.first
+        val delta = page.next(Wire.VIDEO_FRAME)!!
         assertEquals("no key frame, no pause, nothing held back", 0, delta[2].toInt())
 
         // The phone sends nothing for 400 ms by its own clock: its own pause. Then a frame it made in time comes late.
         Thread.sleep(400)
         screen.frame(byteArrayOf(0x41, 10), 433)
-        assertEquals(Wire.FLAG_AFTER_PAUSE.toInt(), page.next(Wire.VIDEO_FRAME)!!.first[2].toInt())
+        assertEquals(Wire.FLAG_AFTER_PAUSE.toInt(), page.next(Wire.VIDEO_FRAME)!![2].toInt())
         Thread.sleep(400)
         screen.frame(byteArrayOf(0x41, 11), 466)
-        assertEquals(0, page.next(Wire.VIDEO_FRAME)!!.first[2].toInt())
+        assertEquals(0, page.next(Wire.VIDEO_FRAME)!![2].toInt())
 
         // A finger in the middle of the picture, and up again.
         page.say("""{"type":"touch","contacts":[{"id":1,"x":0.5,"y":0.25,"down":true}]}""")
