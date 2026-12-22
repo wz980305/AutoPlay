@@ -291,9 +291,9 @@ const connection = new Connection(token, {
   onBytes(count) { reportBytes += count; hudBytes += count; lastHeard = performance.now(); },
   onState(value) {
     if (value === 'open' && closedAt) { lifeEvent(11, { downMs: Math.round(performance.now() - closedAt), failures: connection.failures }); closedAt = 0; }
-    if (value === 'closed') { if (!closedAt) { closedAt = performance.now(); linkDownAt = closedAt; } if (!wokeAt) wokeAt = closedAt; reset(shownOnce); state = 'reconnecting'; }
+    if (value === 'closed') { if (!closedAt) { closedAt = performance.now(); linkDownAt = closedAt; } if (!wokeAt) wokeAt = closedAt; reset(painted || holding); state = 'reconnecting'; }
     else if (value === 'connecting') { if (state !== 'reconnecting') state = 'connecting'; }
-    else { state = 'waiting'; void loadDisplay(); void checkPage(); }
+    else { state = 'waiting'; lastHeard = performance.now(); void loadDisplay(); void checkPage(); }
     render();
   },
 });
@@ -319,7 +319,10 @@ function reset(hold = false, forDisplay = false) {
   sentNight = null; lag.reset();
   active = painted = false; input.reset(); canvas.inert = true;
   video.close();
-  holding = hold; holdAwakeMs = 0; holdForDisplay = forDisplay;
+  // Every failed try for a new link comes through here again and must not start the count afresh: while the box stayed
+  // away the picture was held for good, and the screen that says what to check never came (1.4.1 to 1.8.2).
+  if (!hold || !holding || holdForDisplay !== forDisplay) holdAwakeMs = 0;
+  holding = hold; holdForDisplay = forDisplay;
   if (hold) showRecovering(t(forDisplay ? 'adjusting' : 'recoveringNotice'));
   else { clearPicture(); hideRecovering(); }
 }
@@ -666,7 +669,9 @@ function reloadWhenBoxAnswers() {
   if (reloading) return;
   reloading = true;
   lifeEvent(12);
-  void fetch('./receiver-access.json', { cache: 'no-store' }).then(r => { if (r.ok) location.reload(); else reloading = false; })
+  // Not when the link came back while the answer was on its way: CarPlay is on the screen again then.
+  void fetch('./receiver-access.json', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+    .then(r => { if (r.ok && !connection.isOpen) location.reload(); else reloading = false; })
     .catch(() => { reloading = false; });
 }
 // A hidden page's timers are slowed on purpose (the XPeng's reverse camera hides the page, and its link lives on):
@@ -683,7 +688,10 @@ window.setInterval(() => {
   if (holding && !late) { holdAwakeMs += Math.min(gap, 1000); if (holdAwakeMs > (holdForDisplay ? DISPLAY_HOLD_MS : HOLD_MS)) { holding = false; hideRecovering(); clearPicture(); fit(); render(); } }
   if (!painted && (state === 'connecting' || state === 'reconnecting')) el('connection-hint').textContent = hintFor();   // the elapsed time
   if (late) { lifeEvent(8, { gapMs: Math.round(gap) }); wake(1); }
-  else if (active && !document.hidden && now - lastHeard > 8000) revive();   // the link died while in view
+  // The link died while in view: the box says something five times a second on every link (its marks), CarPlay or not.
+  // Until 1.8.2 only a page showing CarPlay looked, and one waiting for the iPhone while the box lost its power stayed
+  // at 「等待 iPhone」 until the browser's own check of the connection, 45 s and more, with CarPlay long back on the box.
+  else if (connection.isOpen && !document.hidden && now - lastHeard > 8000) revive();
   else if (!document.hidden && closedAt && now - closedAt > RELOAD_AFTER_MS) reloadWhenBoxAnswers();
 }, 1000);
 window.setInterval(()=>{

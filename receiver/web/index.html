@@ -5,10 +5,14 @@
    /* The browser check (1.6.0): drawn before the player bundle, so it carries its own few rules, the settings panel's
       look and its day and night (the <head> script has set data-theme). It shows when this browser cannot run the
       player, or from Settings > Connection > Compatibility check. */
-   .bc{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99999;overflow:auto;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;font-size:17px;font-size:clamp(16.667px,2.3vmin,24px);line-height:1.45;--cell:#1C1C1E;--sep:rgba(84,84,88,.65);--sub:rgba(235,235,245,.72);--ok:#30D158;--bad:#FF4245;--warn:#FF9230}
+   .bc{position:fixed;top:0;right:0;bottom:0;left:0;z-index:99999;overflow:auto;background:#000;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",system-ui,sans-serif;font-size:17px;line-height:1.45;--cell:#1C1C1E;--sep:rgba(84,84,88,.65);--sub:rgba(235,235,245,.72);--ok:#30D158;--bad:#FF4245;--warn:#FF9230}
    /* 2026-12-13: the panel's grey (it was Apple's .6, 3.9:1 by day) and, by day, Apple's increased-contrast green for
       「通过」 (systemGreen on white is 2.2:1). */
    :root[data-theme=light] .bc{background:#F2F2F7;color:#000;--cell:#FFF;--sep:rgba(60,60,67,.29);--sub:rgba(60,60,67,.74);--ok:#008932;--bad:#FF383C;--warn:#FF8D28}
+   /* The panel's root size, with 「CarPlay 内容大小」 (--content-scale, set in the <head>): this page opens from the panel
+      and goes back to it, and kept one size of its own until 2026-12-22. A phone and a browser too old for clamp() keep
+      the 17 px above. */
+   @supports (font-size:clamp(1px,1vmin,2px)){@media (min-width:481px){.bc{font-size:calc(clamp(16.667px,2.3vmin,24px)*var(--content-scale,1))}}}
    /* In em of the panel's root size (the bundle's style sheet may be what failed): the bar, the title, a row and its
       grey line measure what the settings panel's do. */
    .bc header{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:1em;min-height:calc(4.75em + 1px);padding:.75em max(1.5em,calc(50% - 720px + 1.5em));border-bottom:1px solid var(--sep);background:inherit;position:sticky;top:0}
@@ -37,6 +41,8 @@
    .bc li span{color:var(--sub);white-space:nowrap}
    .bc li.ok span{color:var(--ok)}.bc li.missing span{color:var(--bad)}.bc li.limited span{color:var(--warn)}
    .bc li small{display:block;color:var(--sub);font-size:.8333em;margin-top:.2083em}
+   /* On a phone the panel's title, its button and its rows are smaller; so are these. */
+   @media (max-width:480px){.bc header{min-height:calc(4.2em + 1px)}.bc h2{font-size:1.3em}.bc header button{width:2.7em;height:2.7em}.bc li{min-height:2.5em;padding-top:.5em;padding-bottom:.5em}}
   </style>
   <header><button id="browser-check-continue" type="button" hidden aria-label="返回"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2 id="browser-check-title">兼容性检测</h2></header>
   <div class="bc-body">

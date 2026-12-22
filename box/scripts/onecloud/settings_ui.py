@@ -203,7 +203,9 @@ progress::-webkit-progress-bar{background:var(--fill)} progress::-webkit-progres
    they pushed the categories down, by a notice's height each, and with two of them 「高级」 left the car's window.
    Every category still shows them (layout(), before each page's own content). */
 .pane>.alerts{max-width:none;margin:.25rem 0 var(--s4);padding:0}
-.banner a{display:block;padding:.35rem 0 .1rem;color:var(--tint);font-weight:600;text-decoration:none}
+/* The link is as tall as a finger needs, 44 px at least, without a taller notice: the room it adds above and below its
+   words reaches into the line over it and the notice's own edge (2026-12-22; it was 30 px high at 「小」). */
+.banner a{--h:max(44px,2.4rem);display:flex;align-items:center;min-height:var(--h);margin:calc(.35rem - (var(--h) - 1.68rem) / 2) 0 calc(.1rem - (var(--h) - 1.68rem) / 2);color:var(--tint);font-weight:600;text-decoration:none}
 /* What an action could not do (capsule(), 1.6.2): one sentence in a capsule at the page's foot, as the CarPlay page's
    notices, gone by itself after 6 s - by CSS alone, so without JS too. 1.6.0-1.6.1: Apple's alert in the middle. */
 .capsule{position:fixed;left:50%;bottom:max(var(--s4),env(safe-area-inset-bottom));z-index:10;transform:translateX(-50%);

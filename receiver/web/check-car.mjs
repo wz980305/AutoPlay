@@ -288,7 +288,7 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
   assert.equal(pageMark(page('a.js')),pageMark(page('a.js')));assert.notEqual(pageMark(page('a.js')),pageMark(page('b.js')));
   assert.match(pageMark('abc'),/^3\.-?\d+$/);
   const main=readFileSync(new URL('./src/main.ts',import.meta.url),'utf8'),boot=readFileSync(new URL('./src/boot.ts',import.meta.url),'utf8');
-  assert.match(main,/else \{ state = 'waiting'; void loadDisplay\(\); void checkPage\(\); \}/,'asked whenever the link opens');
+  assert.match(main,/else \{ state = 'waiting';[^{}]* void loadDisplay\(\); void checkPage\(\); \}/,'asked whenever the link opens');
   assert.match(main,/fetch\('\.\/index\.html', \{ cache: 'no-store'/,'never from the cache');
   assert.match(main,/if \(sessionStorage\.getItem\(RELOADED_FOR\) === mark\) return;/,'one reload for one served page: no loop');
   assert.match(main,/if \(panel\.open\) panel\.addEventListener\('close', go, \{ once: true \}\); else go\(\);/,'not under an open panel');
@@ -337,7 +337,8 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
       assert.deepEqual([601,706.5].map(rem),[16.667,16.667],'the Tesla\'s two windows: the same size');
       assert.deepEqual([Math.round(rem(601)*1.2),Math.round(rem(601)*3.6)],[20,60]);
       assert.equal(rem(1200),24,'a larger viewport grows as before');
-      assert.match(readFileSync(new URL('./index.html',import.meta.url),'utf8'),/\.bc\{[^}]*font-size:17px;font-size:clamp\(16\.667px,2\.3vmin,24px\)/);
+      // The compatibility check page has the panel's root size too, times the content size (it kept one size until 2026-12-22).
+      assert.match(readFileSync(new URL('./index.html',import.meta.url),'utf8'),/\.bc\{[^}]*font-size:17px;[^}]*\}[\s\S]*@media \(min-width:481px\)\{\.bc\{font-size:calc\(clamp\(16\.667px,2\.3vmin,24px\)\*var\(--content-scale,1\)\)\}/);
       assert.match(sheet,/--t-mono:max\(\.8rem, 16px\)/,'the debug overlay keeps its 16 px in the car');
       assert.match(phone,/#debug-hud \{ font-size:\.8rem; \}/,'and its 13.6 px on a phone');
       assert.ok(sheet.indexOf('#debug-hud { position:absolute')<sheet.indexOf('@media (max-width:480px)'),'the phone rule comes after the overlay\'s own');
