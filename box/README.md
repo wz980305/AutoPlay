@@ -16,7 +16,7 @@
 
 ## 怎么装
 
-四个 apk 包（`autoplay`、`autoplay-jre`、`luci-app-autoplay` 和它的中文翻译）由仓库的 `openwrt/` 定义，用 OpenWrt 的 Docker SDK 打出来，推到盒子上 `apk add`，再跑一次 `python3 /opt/autoplay/board_zte_f50.py --setup` 让 F50 的蓝牙用上私有的 BlueZ（不要 `apk add bluez-daemon`），放好认证文件，重启服务。完整命令在 [安装使用说明](../交付资料/AutoPlay-1.3.2-安装使用说明.md) 和 [`openwrt/README.md`](../openwrt/README.md)。
+四个 apk 包（`autoplay`、`autoplay-jre`、`luci-app-autoplay` 和它的中文翻译）由仓库的 `openwrt/` 定义，用 OpenWrt 的 Docker SDK 打出来，推到盒子上 `apk add`，再跑一次 `python3 /opt/autoplay/board_zte_f50.py --setup` 让 F50 的蓝牙用上私有的 BlueZ（不要 `apk add bluez-daemon`），放好认证文件，重启服务。完整命令在 [安装使用说明](../交付资料/AutoPlay-1.8.2-安装使用说明.md) 和 [`openwrt/README.md`](../openwrt/README.md)。
 
 安装脚本（uci-defaults `90-autoplay-tesla`）会把 LAN 从 `192.168.77.1` 改成 **`100.96.0.1/24`**——特斯拉的浏览器打不开私网地址，100.64/10 这段可以——并把 5 GHz 无线设为中国区 CN / 信道 149：实车只在 149–165 上搜得到热点，而 mu300-linux 镜像的国家码 TR 没有这些信道。你在 LuCI 里改到 153–165 的信道会保留；SSID 和密码不动。
 

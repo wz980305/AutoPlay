@@ -2,7 +2,7 @@
 """The whole box, from its start to the picture in the car, without a box or a car (review 2026-12-22).
 
 Two throwaway network namespaces joined by a cable. In the "box" runs what an F50 runs, with the box's own files: the
-supervisor, the receiver on its Java flags and start-up archive, the Bluetooth bridge, the phone helper, the settings
+supervisor, the receiver on the box's Java with its flags and start-up archive, the Bluetooth bridge, the phone helper, the settings
 page, the Tesla's rules in the kernel, the diagnostics. Stand-ins are the Bluetooth controller with BlueZ
 (board_stand_in.py), the router's uci, ubus, iw, logread and dnsmasq (scripts below), and a throwaway accessory
 identity. In the "car" an iPhone and the page (receiver/server LabDrive.kt) take the invitation, join, bring CarPlay
@@ -15,7 +15,7 @@ is made up here. What the box adds to that is measured, and that every part of i
     sudo python3 box/tests/lab/box_lab.py                  # this tree's files
     sudo python3 box/tests/lab/box_lab.py BUNDLE.tar       # a built program bundle, as the release workflow runs it
 
-Root, unshare, ip, nft, dbus-daemon, openssl, Java 21; for this tree also javac and dbus-next (pip). Starts the box twice,
+Root, unshare, ip, nft, dbus-daemon, openssl, a Java 21 JDK (jlink); for this tree also dbus-next (pip). Starts the box twice,
 as a car does by cutting the power in between. Prints the timeline and ends with 0 when everything happened, in time.
 
 It exists because no test ran the parts together. Its first run found two things no other had: the receiver was started
@@ -66,6 +66,17 @@ def program(root, bundle):
     (root / "version.txt").write_text("0.0.0\n")
 
 
+def java(lab):
+    """The box's Java: only the modules the autoplay-jre package keeps, cut from this machine's JDK as the package does
+    it. A library that needs another one then fails here, and not first on a box."""
+    runtime = lab / "jre"
+    if not runtime.exists():
+        makefile = (REPO / "openwrt/autoplay-jre/Makefile").read_text()
+        modules = re.search(r"^JRE_MODULES:=(\S+)$", makefile, re.M).group(1)
+        subprocess.run(["jlink", "--add-modules", modules, "--no-man-pages", "--no-header-files", "--output", str(runtime)], check=True)
+    return str(runtime / "bin/java")
+
+
 def router(lab):
     """The commands of OpenWrt that the box asks, in front of the real ones on PATH."""
     tools = lab / "bin"
@@ -112,7 +123,7 @@ def namespace_box(lab):
     import supervisor_openwrt as supervisor
     import tesla_openwrt
     hci = lab / "hci0"
-    supervisor.JAVA = str(Path(shutil.which("java")).resolve())
+    supervisor.JAVA = java(lab)
     supervisor.BluetoothManager.__init__.__defaults__ = tuple(
         hci if value == supervisor.HCI else value for value in supervisor.BluetoothManager.__init__.__defaults__)
     command = tesla_openwrt.OfflineChecks.command
@@ -249,7 +260,7 @@ def main(bundle):
         # As the package does when it is installed.
         (lab / "prime.json").write_text(json.dumps({"ssid": "prime", "passphrase": "prime-cds"}))
         subprocess.run([sys.executable, str(root / "run-receiver.py"), "--root", str(root), "--bind", "127.0.0.1", "--interface", "lo",
-                        "--channel", "36", "--hotspot", str(lab / "prime.json"), "--java", str(Path(shutil.which("java")).resolve()),
+                        "--channel", "36", "--hotspot", str(lab / "prime.json"), "--java", java(lab),
                         "--no-wireless", "--prime-cds"], env=env, check=True)
         wrong, certificates = [], set()
         for number in (1, 2):

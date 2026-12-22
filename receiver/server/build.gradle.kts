@@ -8,12 +8,12 @@ plugins {
 
 dependencies {
     implementation(project(":protocol"))
-    implementation("io.ktor:ktor-server-core:3.6.0")
-    implementation("io.ktor:ktor-server-netty:3.6.0")
-    implementation("io.ktor:ktor-server-websockets:3.6.0")
+    implementation("io.ktor:ktor-server-core:3.6.3")
+    implementation("io.ktor:ktor-server-netty:3.6.3")
+    implementation("io.ktor:ktor-server-websockets:3.6.3")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
     implementation("org.jmdns:jmdns:3.6.3")
-    implementation("org.bouncycastle:bcpkix-jdk18on:1.79")
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
     implementation("org.slf4j:slf4j-simple:2.0.20")
     testImplementation("junit:junit:4.13.2")
 }

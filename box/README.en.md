@@ -16,7 +16,7 @@ In the car: a SIM with data (certificate issuance and renewal, and the car's con
 
 ## Installing
 
-Four apk packages (`autoplay`, `autoplay-jre`, `luci-app-autoplay` and its Chinese translation) are defined in the repository's `openwrt/` and built with the OpenWrt Docker SDK; copy them to the box, `apk add` them, run `python3 /opt/autoplay/board_zte_f50.py --setup` once so the F50's Bluetooth uses the private BlueZ (do not `apk add bluez-daemon`), place the identity files, restart the service. Full commands: the [install guide](../交付资料/AutoPlay-1.3.2-安装使用说明.md) (Chinese) and [`openwrt/README.en.md`](../openwrt/README.en.md).
+Four apk packages (`autoplay`, `autoplay-jre`, `luci-app-autoplay` and its Chinese translation) are defined in the repository's `openwrt/` and built with the OpenWrt Docker SDK; copy them to the box, `apk add` them, run `python3 /opt/autoplay/board_zte_f50.py --setup` once so the F50's Bluetooth uses the private BlueZ (do not `apk add bluez-daemon`), place the identity files, restart the service. Full commands: the [install guide](../交付资料/AutoPlay-1.8.2-安装使用说明.md) (Chinese) and [`openwrt/README.en.md`](../openwrt/README.en.md).
 
 The install script (uci-defaults `90-autoplay-tesla`) moves the LAN from `192.168.77.1` to **`100.96.0.1/24`** — a Tesla's browser refuses private addresses but accepts the 100.64/10 range — and sets the 5 GHz radio to country CN / channel 149: the car only finds the hotspot on 149–165, which the mu300-linux image's country code (TR) does not have. A channel you set in LuCI within 149–165 is kept; SSID and password are untouched.
 

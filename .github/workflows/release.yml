@@ -9,6 +9,7 @@
 #   with every file. Boxes see it at the next daily check.
 #   The key is only in the publish job, which runs no build tool (review 2026-12-04): Gradle, npm, pip and the
 #   OpenWrt SDK container run in the build job, which has neither the key nor write access to the repository.
+# every run: the handover job takes the build's files as the publish job does and checks them, unsigned.
 # manual run with `tag` set: builds and publishes that existing tag with THIS workflow (the one on the branch the
 #   run is started from), for a tag whose own run failed in the workflow itself (v1.3.1: the umask below).
 name: release
@@ -29,11 +30,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with: { ref: "${{ inputs.tag || github.ref }}", persist-credentials: false }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with: { node-version: '22', cache: npm, cache-dependency-path: receiver/web/package-lock.json }
       # Nothing personal or secret in what is tracked (2026-12-15): a MAC address, an e-mail address, a phone number,
       # a serial, a home path or a private key stops the job. Only the kind, the file and the line are printed, the
@@ -80,13 +81,13 @@ jobs:
     env:
       VERSION: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/v') && github.ref_name || '') }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with: { ref: "${{ inputs.tag || github.ref }}", persist-credentials: false }
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with: { distribution: temurin, java-version: '21' }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with: { node-version: '22', cache: npm, cache-dependency-path: receiver/web/package-lock.json }
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with: { python-version: '3.12' }
       - name: version under build
         id: version
@@ -107,7 +108,7 @@ jobs:
             python3 box/tests/lab/box_lab.py "out/release/autoplay/autoplay-bundle-${{ steps.version.outputs.version }}.tar"
       - name: keep the build output
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: autoplay-${{ steps.version.outputs.version }}
           path: |
@@ -116,16 +117,30 @@ jobs:
             out/release/notes.md
           if-no-files-found: ignore
           retention-days: 14
-  publish:
+  # What the publish job does before it signs, on every run and without the key (review 2026-12-22): until then the
+  # files' way from one job to the next, and their checks there, ran for the first time on the day of a release.
+  handover:
     needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with: { ref: "${{ inputs.tag || github.ref }}", persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with:
+          name: autoplay-${{ needs.build.outputs.version }}
+          path: out/release
+      - name: the files as the publish job gets them
+        run: sh box/scripts/release.sh "${{ needs.build.outputs.version }}" out/release --check-built
+  publish:
+    needs: [build, handover]
     if: ${{ (inputs.tag != '' && inputs.tag != null) || startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write   # the Release
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with: { ref: "${{ inputs.tag || github.ref }}", persist-credentials: false }
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: autoplay-${{ needs.build.outputs.version }}
           path: out/release

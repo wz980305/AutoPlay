@@ -405,10 +405,15 @@ def forbidden_in_plan(simulation):
     return sorted({name for name in names if FORBIDDEN.match(name)})
 
 
-def previous_packages(version, prefixes, work, names=OPENWRT_PACKAGES, key=KEY):
+def previous_packages(version, prefixes, work, names=OPENWRT_PACKAGES, key=KEY, java=""):
     """The installed release's packages, checked against Ed25519-signed SHA256SUMS. `work` is
     the persistent cache (CACHE), so a power cut mid-install still finds them at the next start (recover).
-    names: the package names of that release (LEGACY_PACKAGES for a DashPlay box being moved over)."""
+    names: the package names of that release (LEGACY_PACKAGES for a DashPlay box being moved over).
+    java: "VERSION_ARCH" of the installed autoplay-jre when the update brings another one. It goes back too then
+    (review 2026-12-22): a Java that does not run on this box would otherwise stay, and the version put back would not
+    start on it either."""
+    patterns = [rf"autoplay-jre-{re.escape(java)}\.apk"] if java else []
+    patterns += [rf"{re.escape(package)}-[0-9][^/]*\.apk" for package in names]
     base = PREVIOUS_FEED.format(version=version)
     try:
         data = fetch(base + "SHA256SUMS", prefixes, limit=1 << 16)
@@ -422,14 +427,14 @@ def previous_packages(version, prefixes, work, names=OPENWRT_PACKAGES, key=KEY):
     files = []
     for line in sums.splitlines():
         digest, _, name = line.partition("  ")
-        if any(re.fullmatch(rf"{re.escape(package)}-[0-9][^/]*\.apk", name) for package in names):
+        if any(re.fullmatch(pattern, name) for pattern in patterns):
             target = Path(work) / "previous" / name
             target.parent.mkdir(parents=True, exist_ok=True)
             fetch(base + name, prefixes, target=target, limit=256 << 20)   # no size here: the hash below decides
             if file_sha256(target) != digest.strip():
                 raise UpdateError("当前版本的安装包校验不符，无法保证能退回，已停止")
             files.append(target)
-    if len(files) != len(names):
+    if len(files) != len(patterns):
         raise UpdateError(f"找不到当前版本 {version} 的安装包，升级失败时无法退回，已停止")
     return files
 
@@ -666,7 +671,8 @@ def install_openwrt(root, manifest, status, work, key=KEY):
     arch = Path("/etc/apk/arch").read_text().strip()
     feed = manifest["openwrt"]
     wanted = {name: feed["packages"][name] for name in OPENWRT_PACKAGES}
-    if apk_version("autoplay-jre") != feed["jre"]["version"]:
+    java = apk_version("autoplay-jre")
+    if java != feed["jre"]["version"]:
         if arch not in feed["jre"]["files"]:
             raise UpdateError(f"此版本没有 {arch} 的 Java 运行环境")
         wanted["autoplay-jre"] = feed["jre"]["files"][arch]
@@ -676,7 +682,8 @@ def install_openwrt(root, manifest, status, work, key=KEY):
     shutil.rmtree(cache, ignore_errors=True)
     cache.mkdir(mode=0o700, parents=True, exist_ok=True)
     status("downloading", f"正在下载退回用的 {current}")
-    previous = previous_packages(current, prefixes, cache, LEGACY_PACKAGES if legacy else OPENWRT_PACKAGES, key)
+    previous = previous_packages(current, prefixes, cache, LEGACY_PACKAGES if legacy else OPENWRT_PACKAGES, key,
+                                 java=f"{java}_{arch}" if java and not legacy and "autoplay-jre" in wanted else "")
     total = sum(f["size"] for f in wanted.values()) or 1
     said = f"正在下载 {manifest['version']}，共 {total // 1048576} MB"
     status("downloading", said, progress=0)
