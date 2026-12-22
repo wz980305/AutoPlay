@@ -7,6 +7,7 @@
 #   AUTOPLAY_RELEASE_KEY_FILE=... \
 #   sh box/scripts/release.sh VERSION OUT_DIR --publish-built  # sign and publish what a build without the key left
 #                                                              # in OUT_DIR: steps 1, 6 and 7 (the workflow's publish job)
+#   sh box/scripts/release.sh VERSION OUT_DIR --check-built    # the same without the key: checked, not signed
 #
 # Steps (each also runnable by hand; the release workflow runs the same script):
 #   1. the version in the tree must be VERSION everywhere (receiver, web, OpenWrt package);
@@ -17,12 +18,12 @@
 #   6. manifest: box/scripts/make-update-manifest.py with this version's CHANGELOG section as the notes;
 #   7. --publish: sign autoplay-update.json and SHA256SUMS with the Ed25519 release key, verify both against the
 #      public key the box ships (box/scripts/onecloud/update-key.pem), create the GitHub Release with every file.
-# --publish-built checks the files against their checksums instead of building them, and makes the notes and the
-# manifest again from this tree: the build that ran without the key supplies the files and nothing else.
+# --publish-built and --check-built check the files against their checksums instead of building them, and make the notes
+# and the manifest again from this tree: the build that ran without the key supplies the files and nothing else.
 # OUT_DIR (default out/release-VERSION) ends up as:
 #   autoplay/autoplay-bundle-VERSION.tar, autoplay/autoplay-update.json[.sig], openwrt/*.apk, openwrt/SHA256SUMS[.sig]
 set -eu
-version=${1:?Usage: release.sh VERSION [OUT_DIR] [--publish | --publish-built]}
+version=${1:?Usage: release.sh VERSION [OUT_DIR] [--publish | --publish-built | --check-built]}
 shift
 out=""
 publish=no
@@ -31,6 +32,7 @@ for arg in "$@"; do
     case "$arg" in
         --publish) publish=yes ;;
         --publish-built) publish=yes; built=yes ;;
+        --check-built) publish=no; built=yes ;;
         --no-publish) publish=no; built=no ;;
         -*) echo "release.sh: unknown option $arg" >&2; exit 2 ;;
         *) out=$arg ;;
@@ -98,7 +100,7 @@ else
 fi
 
 if [ "$publish" != yes ]; then
-    say "built, not published: $out"
+    say "$([ "$built" = yes ] && echo checked || echo built), not published: $out"
     exit 0
 fi
 

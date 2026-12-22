@@ -423,13 +423,15 @@ class SignedReleaseTests(unittest.TestCase):
         backup.assert_not_called()
 
     def openwrt_install(self, simulation_extra='', comes_up=(True,), old_published=True, installed='autoplay',
-                        install_fails=None):
-        """install_fails: (exit code, stdout, stderr) of the real `apk add --upgrade`, which otherwise succeeds."""
+                        install_fails=None, new_java=None):
+        """install_fails: (exit code, stdout, stderr) of the real `apk add --upgrade`, which otherwise succeeds.
+        new_java: the version of the autoplay-jre the new release brings (None: the installed one)."""
         # Larger than fetch()'s default limit, as real packages are (37 MB; lab, 2026-10-19).
         old_names = update.LEGACY_PACKAGES if installed == 'dashplay' else update.OPENWRT_PACKAGES
         if old_published:
-            self.openwrt_release('2026.10.19.1', {n: f'old {n}'.encode() * 200000 for n in old_names})
-        new = self.openwrt_release('2026.10.20', {n: f'new {n}'.encode() for n in update.OPENWRT_PACKAGES})
+            self.openwrt_release('2026.10.19.1', {n: f'old {n}'.encode() * 200000 for n in (*old_names, 'autoplay-jre')})
+        new = self.openwrt_release('2026.10.20', {n: f'new {n}'.encode() for n in (*update.OPENWRT_PACKAGES, 'autoplay-jre')},
+                                   jre=new_java or '21.0.12.1-r1')
         self.publish({'format': 1, 'version': '2026.10.20', 'online': True, 'openwrt': new})
         calls, ups = [], list(comes_up)
         self.seen_at_check = []   # the page's phase while the new version is being checked
@@ -514,6 +516,26 @@ class SignedReleaseTests(unittest.TestCase):
         self.assertEqual(sorted(Path(p).name for p in back[0][3:]),
                          ['autoplay-2026.10.19.1-r1.apk', 'luci-app-autoplay-2026.10.19.1-r1.apk',
                           'luci-i18n-autoplay-zh-cn-2026.10.19.1-r1.apk'])
+
+    def test_a_new_java_that_does_not_start_goes_back_with_the_rest(self):
+        """Review 2026-12-22: only AutoPlay's own packages were put back. A new Java that did not run on the box would
+        have stayed, and the version put back would not have started on it either."""
+        old_java, new_java = 'autoplay-jre-21.0.12.1-r1_aarch64_generic.apk', 'autoplay-jre-21.0.13.1-r1_aarch64_generic.apk'
+        code, calls, status = self.openwrt_install(comes_up=(False, True), new_java='21.0.13.1-r1')
+        self.assertEqual((code, status['message']), (1, '新版本未能正常启动，已退回 2026.10.19.1'))
+        there = next(c for c in calls if c[:3] == ['apk', 'add', '--upgrade'] and '--simulate' not in c)
+        back = next(c for c in calls if c[:2] == ['apk', 'add'] and '--upgrade' not in c)
+        self.assertIn(new_java, [Path(p).name for p in there])
+        self.assertEqual(sorted(Path(p).name for p in back[3:]),
+                         ['autoplay-2026.10.19.1-r1.apk', old_java, 'luci-app-autoplay-2026.10.19.1-r1.apk',
+                          'luci-i18n-autoplay-zh-cn-2026.10.19.1-r1.apk'])
+        journal = update.read(update.journal_path(self.root))
+        self.assertEqual(journal['phase'], 'rolled-back')
+
+    def test_the_installed_java_is_not_fetched_when_it_stays(self):
+        code, _, status = self.openwrt_install()
+        self.assertEqual((code, status['phase']), (0, 'done'), status)
+        self.assertFalse([path for path in self.server.seen if 'autoplay-jre' in path], '21 MB for nothing')
 
     def test_a_failed_package_install_says_so_and_keeps_what_apk_said(self):
         """1.7.2. On 2026-12-05 1.7.1 started and 1.7.0 was back 33 s later, too soon for the health check: the way

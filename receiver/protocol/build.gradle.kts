@@ -5,7 +5,7 @@ plugins {
 }
 
 dependencies {
-    implementation("org.bouncycastle:bcprov-jdk18on:1.79")
+    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
     implementation("org.slf4j:slf4j-api:2.0.20")
     testImplementation("junit:junit:4.13.2")
     testRuntimeOnly("org.slf4j:slf4j-simple:2.0.20")
