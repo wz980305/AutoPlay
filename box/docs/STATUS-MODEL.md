@@ -44,7 +44,7 @@ already read from DashPlay; they stay.
 | state | reason | meaning |
 |---|---|---|
 | `starting` | `helper-starting` | `board_zte_f50.py` is bringing up btattach/bluetoothd |
-| `starting` | `powering` | the adapter is being powered, retries at 10/20/40 s (`retry_in`) |
+| `starting` | `powering` | waiting for the controller, looked for every 0.25 s for the first 30 s and powered as soon as it is there; after that retries at 10/20/40 s (`retry_in`) |
 | `on` | — | powered; the receiver may start |
 | `failed` | `adapter-not-powered` | still not powered after three tries; retried every 60 s for ever |
 | `failed` | `controller-init-failed` | Marlin3 firmware refused the configuration |

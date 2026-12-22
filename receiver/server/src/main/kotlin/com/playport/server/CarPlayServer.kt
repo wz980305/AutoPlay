@@ -195,8 +195,13 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
 
     fun wirelessPhone(): String? = if (presenceHelper == null) config.bluetoothDeviceAddress else selectedPhone
 
+    /** "No phone in use", noted beside a new invitation (onSessionEnded). Whatever is asked next waits for it: written
+     *  after the new session's own note it would take the phone in use off the settings page. */
+    @Volatile private var idleNote: Thread? = null
+
     private fun presenceResult(command: String, vararg args: String): String? {
         val helper = presenceHelper ?: return null
+        idleNote?.takeIf { it !== Thread.currentThread() }?.join(6_000)
         return runCatching {
             val process = ProcessBuilder(listOf("/usr/bin/python3", helper, command) + args)
                 .redirectError(ProcessBuilder.Redirect.DISCARD).start()
@@ -303,7 +308,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
             // The helper takes ~0.3 s on the box, and a new display waited for it (drive of 2026-12-20: 1.05 s from the
             // change to the invitation). The invitation that follows it asks the helper nothing, so it need not wait.
             if (presenceHelper != null) {
-                if (forDisplay) Thread({ presence("idle") }, "presence-idle").apply { isDaemon = true; start() }
+                if (forDisplay) Thread({ presence("idle") }, "presence-idle").apply { isDaemon = true }.also { idleNote = it }.start()
                 else presence("idle")
             }
             // Dropped by itself, not closed by the box: its owner may be invited once (WirelessSessionRecovery). The
