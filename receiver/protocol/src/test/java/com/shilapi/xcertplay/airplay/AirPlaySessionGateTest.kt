@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -25,6 +26,8 @@ class AirPlaySessionGateTest {
     private val active = AtomicBoolean(false)
     private val ended = CountDownLatch(1)
     private val streams = AtomicBoolean(false)
+    private val said = CopyOnWriteArrayList<String>()
+    @Volatile private var tracing = false
 
     private val session = AirPlaySession(
         socket = accepted,
@@ -41,6 +44,8 @@ class AirPlaySessionGateTest {
         listener = object : AirPlaySessionListener {
             override fun onSessionActive(session: AirPlaySession) = active.set(true)
             override fun onSessionEnded(session: AirPlaySession) = ended.countDown()
+            override fun onDebugLog(message: String) { said.add(message) }
+            override val wantsTraces: Boolean get() = tracing
         },
         media = object : AirPlayMediaHandler {
             override fun onScreen(session: AirPlaySession, type: Int, stream: Map<String, Any?>): Int? {
@@ -96,6 +101,18 @@ class AirPlaySessionGateTest {
         assertFalse("SETUP opened a stream", streams.get())
         // The receiver's information is still there for anyone, and the connection stays open.
         assertTrue(send("GET", "/info", 5).startsWith("RTSP/1.0 200 "))
+    }
+
+    /** The answer to /info is 15 kB, 12 of them the icon: written out in hex twice per connection for a log nobody kept. */
+    @Test
+    fun messagesAreWrittenOutInHexOnlyForAReader() {
+        assertTrue(send("GET", "/info", 1).startsWith("RTSP/1.0 200 "))
+        assertTrue("the plain lines stay", said.any { "GET /info" in it })
+        assertTrue(said.toString(), said.none { it.startsWith("TRACE") })
+        tracing = true
+        assertTrue(send("GET", "/info", 2).startsWith("RTSP/1.0 200 "))
+        val wire = said.first { "control tx wireHex=" in it }.substringAfter("wireHex=")
+        assertTrue(wire, wire.startsWith("RTSP/1.0 200 OK".toByteArray().toHexString()))
     }
 
     @Test

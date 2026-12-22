@@ -115,9 +115,6 @@ class CarLocation(
         result
     }
 
-    /** Milliseconds since the newest fix arrived, or null without one. */
-    fun lastFixAgeMillis(): Long? = synchronized(lock) { latest?.let { monotonicMillis() - it.at } }
-
     override fun onRequested(components: Set<Int>) {
         log("car location: the iPhone asked for sentence types $components")
     }

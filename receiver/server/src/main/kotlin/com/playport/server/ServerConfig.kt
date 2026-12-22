@@ -15,9 +15,8 @@ data class ServerConfig(
     val displayWidth: Int = 1280,
     val displayHeight: Int = 720,
     val displayFps: Int = 60,
-    /** CarPlay's size as the physical width told to the phone (DisplayState.SIZE_MM): 85 = 300 mm, the Tesla default.
-     *  A Model 3/Y panel is 332 mm wide; a full-width 1920 px stream at 300 mm (the borderless page, gone in 1.6.6) draws controls ~11 % larger than
-     *  true, which read better from the driver's seat than the 250 mm "standard" (tesla_only_web_delta item 9). */
+    /** CarPlay's size: 115 large, 100 standard, 85 small. Told to the phone as a factor on the real width of the page's
+     *  window (DisplayState.SIZE_FACTOR), or as a width of its own where the page gives none (SIZE_MM). */
     val uiScale: Int = DEFAULT_UI_SCALE,
     val hevc: Boolean = false,
     /** View areas of the display (the page's window shapes) and the one CarPlay starts in. */
@@ -140,7 +139,8 @@ data class ServerConfig(
                   --width <px>              Display width negotiated with the phone (default: 1280)
                   --height <px>             Display height negotiated with the phone (default: 720)
                   --fps <n>                 Display refresh rate (default: 60)
-                  --ui-scale <75|85|100|115>  CarPlay size as physical width 350|300|250|200 mm (default: 85 = 300 mm)
+                  --ui-scale <115|100|85>   CarPlay size: large, standard or small, 0.8, 1 or 1.2 times the display's
+                                            real width as told to the iPhone (default: 85)
                   --hevc                    Offer H.265/HEVC video (sharper at the same bitrate; browser must support it)
                   --rhd                     Right-hand-drive layout
                   --bind <address>          Bind address (default: auto-detect LAN address)

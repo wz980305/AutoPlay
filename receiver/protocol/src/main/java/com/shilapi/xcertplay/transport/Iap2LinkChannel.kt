@@ -12,6 +12,10 @@ import kotlin.math.min
  * for readiness, queue complete session-10 payloads, receive session-10 payloads, or close this
  * channel.  This class owns and closes [underlying].
  *
+ * A queued payload wakes the worker out of its read (review 2026-12-22). Until then it went out when that read timed
+ * out, up to 100 ms later, and connecting an iPhone is ten answers one after the other: six over Bluetooth, four over
+ * the tunnel. The drive of 2026-12-20 shows the tunnel's 0.4 s in every connection.
+ *
  * It deliberately does not parse CSM control messages or implement EA, file contents, media, UI,
  * or any Lockdown setup.
  */
@@ -77,8 +81,10 @@ class Iap2LinkChannel private constructor(
         val copy = bytes.copyOf()
         synchronized(lock) {
             if (terminated || closing) return false
-            return enqueueCommandLocked(copy)
+            if (!enqueueCommandLocked(copy)) return false
         }
+        underlying.wake()
+        return true
     }
 
     /**
@@ -97,8 +103,10 @@ class Iap2LinkChannel private constructor(
             }
             throwTerminalFailureLocked()
             if (terminated || closing) return false
-            return enqueueCommandLocked(copy)
+            if (!enqueueCommandLocked(copy)) return false
         }
+        underlying.wake()
+        return true
     }
 
     /** Returns the next control payload; returns null on timeout or clean close, and throws on failure. */
@@ -126,8 +134,10 @@ class Iap2LinkChannel private constructor(
             waitFor(timeoutMillis) { terminated || closing || !isCurrent() || hasCommandCapacityLocked(copy.size) }
             throwTerminalFailureLocked()
             if (terminated || closing || !isCurrent()) return false
-            return enqueueCommandLocked(copy, fileTransfer = true, isCurrent = isCurrent)
+            if (!enqueueCommandLocked(copy, fileTransfer = true, isCurrent = isCurrent)) return false
         }
+        underlying.wake()
+        return true
     }
 
     fun recvFileTransfer(timeoutMillis: Long): ByteArray? {

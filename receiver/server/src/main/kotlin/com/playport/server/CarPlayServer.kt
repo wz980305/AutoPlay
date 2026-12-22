@@ -273,7 +273,12 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
 
     private val listener = object : AirPlaySessionListener {
         override fun onSessionActive(session: AirPlaySession) {
-            log.info("CarPlay session active peer={}", session.host)
+            // Since the invitation was accepted the iPhone has joined the Wi-Fi and set the session up. A phone that
+            // came back by itself was not invited.
+            val now = System.nanoTime() / 1_000_000
+            log.info("CarPlay session active peer={} ({}set up in {} s)", session.host,
+                if (now - handoffAcceptedAt < HANDOFF_ADMIT_MS) "joined ${StepTimes.seconds(session.startedAtMillis - handoffAcceptedAt)} s after accepting, " else "",
+                StepTimes.seconds(now - session.startedAtMillis))
             activeSession = session
             liveSession = session
             if (presenceHelper != null) sessionRecovery.active(selectedPhone)
@@ -300,12 +305,17 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
             if (activeSession !== session) return
             activeSession = null
             stationWatch.watch(null)
-            if (presenceHelper != null) presence("idle")
             // A session the receiver closed itself to apply a new display is already being re-invited;
             // flagging it as ended made the supervisor start a second invitation that cut off the first
             // (fullscreen switch took 19 s instead of ~12 s, 2026-10-11).
             val forDisplay = closingForDisplay.getAndSet(false)
             sessionEnded = !forDisplay
+            // The helper takes ~0.3 s on the box, and a new display waited for it (drive of 2026-12-20: 1.05 s from the
+            // change to the invitation). The invitation that follows it asks the helper nothing, so it need not wait.
+            if (presenceHelper != null) {
+                if (forDisplay) Thread({ presence("idle") }, "presence-idle").apply { isDaemon = true; start() }
+                else presence("idle")
+            }
             // Dropped by itself, not closed by the box: its owner may be invited once (WirelessSessionRecovery). The
             // box's own closes (idle release, display, location, shutdown) cancel the recovery before they close.
             if (!forDisplay && !closed.get()) sessionRecovery.ended(System.nanoTime() / 1_000_000) else sessionRecovery.cancel()
@@ -370,6 +380,8 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         override fun onDebugLog(message: String) {
             log.debug(message)
         }
+
+        override val wantsTraces: Boolean get() = log.isDebugEnabled
     }
 
     fun start() {
@@ -441,6 +453,8 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
             } catch (error: Exception) {
                 if (closed.get() || server.isClosed) return
                 log.warn("AirPlay accept failed: {}", error.message)
+                // Out of file descriptors, say: accept() then fails at once, every time, and filled the log.
+                Thread.sleep(ACCEPT_RETRY_MS)
                 continue
             }
             try {
@@ -581,7 +595,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         val tunnelIdentification = identification.copy(locationInformationEnabled = withLocation)
         log.info("wireless iAP2 tunnel accepted carLocation={}", withLocation)
         val channel = try {
-            Iap2Session.openTunnel(stream, traceContext = "wireless-tunnel", onTrace = { log.debug(it) })
+            Iap2Session.openTunnel(stream, traceContext = "wireless-tunnel", onTrace = if (log.isDebugEnabled) log::debug else null)
         } catch (error: Exception) {
             log.warn("could not open tunneled iAP2 link: {}", error.message)
             return false
@@ -916,8 +930,8 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         private const val QUICK_RETRY_DELAY_MS = 1_500L
         internal const val QUICK_RETRY_WINDOW_MS = 15_000L
         internal const val QUICK_RETRIES = 2
-        private const val BOOTSTRAP_COOLDOWN_MS = 20_000L
         private const val BOOTSTRAP_STALE_MS = 60_000L
+        private const val ACCEPT_RETRY_MS = 500L
         private const val DECLINE_AFTER_MS = 45_000L
         private const val HANDOFF_ADMIT_MS = 30_000L
         private const val HANDOFF_JOIN_MS = 25_000L

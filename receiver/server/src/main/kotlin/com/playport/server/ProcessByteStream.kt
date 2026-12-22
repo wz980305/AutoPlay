@@ -17,12 +17,15 @@ import java.util.concurrent.atomic.AtomicBoolean
 class ProcessByteStream(
     private val process: Process,
     private val label: String,
+    /** The helper's own lines (its standard error), as they come. */
+    private val onLine: (String) -> Unit = {},
 ) : BlockingDuplexByteStream, Closeable {
     private val inbound = LinkedBlockingQueue<ByteArray>()
     private val input: InputStream = process.inputStream
     private val output: OutputStream = process.outputStream
     private val writeLock = Any()
     private val closing = AtomicBoolean(false)
+    private val waking = AtomicBoolean(false)
     @Volatile private var ended = false
     private var remainder = ByteArray(0)
     private var remainderOffset = 0
@@ -58,7 +61,10 @@ class ProcessByteStream(
         val logger = org.slf4j.LoggerFactory.getLogger("bt-bridge")
         try {
             process.errorStream.bufferedReader().forEachLine { line ->
-                if (line.isNotBlank()) logger.info("$label: $line")
+                if (line.isNotBlank()) {
+                    logger.info("$label: $line")
+                    onLine(line)
+                }
             }
         } catch (_: Exception) {
         }
@@ -84,6 +90,10 @@ class ProcessByteStream(
             } else {
                 inbound.poll(timeoutMillis, TimeUnit.MILLISECONDS) ?: return null
             }
+            if (chunk === WAKE) {
+                waking.set(false)
+                return null
+            }
             if (chunk.isEmpty()) return ByteArray(0)
             remainder = chunk
         }
@@ -91,6 +101,11 @@ class ProcessByteStream(
         val result = remainder.copyOfRange(remainderOffset, end)
         remainderOffset = end
         return result
+    }
+
+    /** Not synchronized: [recv] holds this object while it waits. One mark in the queue is enough for any number of calls. */
+    override fun wake() {
+        if (waking.compareAndSet(false, true)) inbound.offer(WAKE)
     }
 
     override fun close() {
@@ -114,5 +129,10 @@ class ProcessByteStream(
             inbound.offer(ByteArray(0))
             runCatching { input.close() }
         }
+    }
+
+    private companion object {
+        /** Told apart by identity: an empty chunk is the end of the helper's output. */
+        val WAKE = ByteArray(0)
     }
 }

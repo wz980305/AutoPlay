@@ -313,7 +313,9 @@ class WebHub(
 
     /** Ktor module: WebSocket endpoint with token auth plus status API. */
     fun install(application: Application, webRoot: Path) {
-        application.install(WebSockets)
+        // The largest message of the page is its report, some 1.5 kB. Without a limit one message could be as large as the
+        // sender liked, held in memory whole.
+        application.install(WebSockets) { maxFrameSize = MAX_PAGE_MESSAGE }
         val wsReceived = AttributeKey<Long>("dashplayWsReceived")
         application.intercept(ApplicationCallPipeline.Monitoring) {
             if (call.request.uri.substringBefore('?') == "/ws") call.attributes.put(wsReceived, System.nanoTime())
@@ -679,6 +681,7 @@ class WebHub(
             request.headers["Sec-Fetch-Site"], request.local.localPort)
 
         private const val SEND_QUEUE_CAPACITY = 1024
+        private const val MAX_PAGE_MESSAGE = 64L * 1024
         /** Written by the box's startup (run-receiver.py): {"token": ..., "settingsPort": ...}. */
         const val ACCESS_FILE = "receiver-access.json"
         private const val KEYFRAME_REQUEST_INTERVAL_NS = 1_000_000_000L
