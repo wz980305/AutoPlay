@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The receiver's real web server behind the box's real redirect rules, asked the way a browser asks it through
-https://<name>/ (1.6.8; since 1.6.9 the name points at the alias). A lab run, NOT a test on an F50 or a Tesla,
-and not run by CI.
+https://<name>/ (1.6.8; since 1.6.9 the name points at the alias). A lab run, NOT a test on an F50 or a Tesla.
+The release workflow runs it since 2026-12-22.
 
 Two throwaway network namespaces joined by a veth pair. The "box" has 100.96.0.1/24 and the alias 100.96.0.2,
 loads redirect_rules() and page_rules() on the alias as the box does, and runs the receiver's WebHub on Ktor/Netty with TLS on 18443 (LabServeTest in
@@ -11,8 +11,8 @@ token file, a settings POST over HTTP/2 and HTTP/1.1, and the picture channel, e
 wrong token, which must all be refused.
 
 Why it exists: over HTTP/2 a browser sends `:authority: name` for https://name/ and Ktor 3.6 then reports the port
-the server listens on, not 443; until 1.6.8 WebHub.ownPage refused such a POST as another site's (403). Run it again
-after a Ktor upgrade.
+the server listens on, not 443; until 1.6.8 WebHub.ownPage refused such a POST as another site's (403). A Ktor upgrade
+can change that again.
 
     cd receiver && ./gradlew :server:test        # once, with the network: the build's packages
     sudo python3 box/tests/net/receiver_lab.py   # root, nft, unshare, curl with HTTP/2, pyroute2 (pip)
