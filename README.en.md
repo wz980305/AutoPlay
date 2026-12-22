@@ -8,7 +8,7 @@
 
 With OpenWrt and AutoPlay installed, the F50 is what the iPhone connects to, just as it would connect to a CarPlay head unit. The CarPlay picture appears in the Tesla's own browser, touches on the screen go straight back to the iPhone, and music, navigation prompts, calls and Siri play through the Tesla's own Bluetooth. It needs no changes to the car and no app, and there is no Android box to hide in the cup holder.
 
-The current release is **1.8.2** (2026-12-20), every release's changes are in the [changelog](CHANGELOG.md), and the install steps are [below](#installing).
+The current release is **1.8.3** (2026-12-22), every release's changes are in the [changelog](CHANGELOG.md), and the install steps are [below](#installing).
 
 ## What it does
 
@@ -39,7 +39,7 @@ AutoPlay is not an Apple-certified product. Nothing in this repository, its pack
 
 ## Installing
 
-If the command line isn't your thing, give the [AI install guide](交付资料/AI安装说明.md) to an AI assistant. It walks you through the install one step at a time, in your language, without flashing anything and without ever seeing your passwords or identity files. It is also the guide the box's settings page means when it says the CarPlay identity files are missing. The full steps and commands are in the [install guide](交付资料/AutoPlay-1.8.2-安装使用说明.md) (Chinese). In outline, there are five steps.
+If the command line isn't your thing, give the [AI install guide](交付资料/AI安装说明.md) to an AI assistant. It walks you through the install one step at a time, in your language, without flashing anything and without ever seeing your passwords or identity files. It is also the guide the box's settings page means when it says the CarPlay identity files are missing. The full steps and commands are in the [install guide](交付资料/AutoPlay-1.8.3-安装使用说明.md) (Chinese). In outline, there are five steps.
 
 1. Flash the F50 to mu300-linux's OpenWrt image, following that project's documentation. This repository doesn't cover this step.
 2. Download four packages from the [latest release](https://github.com/wz980305/AutoPlay/releases/latest) and check them against `SHA256SUMS`. They are `autoplay` (the program, installed under `/opt/autoplay`), the `autoplay-jre` that matches the box's architecture (a jlink-trimmed Temurin 21, usually `aarch64_generic` on the F50), `luci-app-autoplay` and its Chinese translation. You can also build them yourself as `docs/BUILD.md` describes. Copy them to the box, `apk add` them, and run `board_zte_f50.py --setup` once so the F50's Bluetooth uses the private BlueZ. Don't `apk add bluez-daemon`, because it pulls in mismatched kernel modules. The install script moves the LAN to 100.96.0.1 and sets the 5 GHz hotspot to country code CN, channel 149, keeping any channel between 149 and 165 that you chose in LuCI.

@@ -38,18 +38,18 @@
 在自己电脑上做同样的事（需要 JDK 21、Node、Docker、`gh`）：
 
 ```sh
-sh box/scripts/release.sh 1.8.2                       # 只构建到 out/release-1.8.2，不发布
-AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.2 --publish
-sh box/scripts/release.sh 1.8.2 out/release-1.8.2 --check-built     # 已经构建好的：只核对，不签名、不发布，不需要私钥
-# 已经构建好的（例如 Actions 里下载的 artifact，解到 out/release-1.8.2）：只核对、签名、发布，不再构建
-AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.2 out/release-1.8.2 --publish-built
+sh box/scripts/release.sh 1.8.3                       # 只构建到 out/release-1.8.3，不发布
+AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.3 --publish
+sh box/scripts/release.sh 1.8.3 out/release-1.8.3 --check-built     # 已经构建好的：只核对，不签名、不发布，不需要私钥
+# 已经构建好的（例如 Actions 里下载的 artifact，解到 out/release-1.8.3）：只核对、签名、发布，不再构建
+AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.3 out/release-1.8.3 --publish-built
 ```
 
 ## 四、盒子那边发生什么
 
 每天一次 `update.py check`：取清单、验签、和 `apk info` 里装着的版本比较，结果写到 `state/update-check.json`，设置页和 LuCI 显示。点「立即升级」→ `update.py install`（独立于服务进程）：
 
-1. 先下载**当前版本**的三个包并用签过名的 SHA256SUMS 核对——这是退路，没有退路不升级。新版本换了 JRE 时，当前的 JRE 包也一起下载，退回时一起装回（未发布，ADR-28 第 4 点。1.8.2 及以前的升级程序不带它，所以换 JRE 要等盒子先装上有这一条的版本）；
+1. 先下载**当前版本**的三个包并用签过名的 SHA256SUMS 核对——这是退路，没有退路不升级。新版本换了 JRE 时，当前的 JRE 包也一起下载，退回时一起装回（1.8.3 起，ADR-28 第 4 点。1.8.2 及以前的升级程序不带它，所以换 JRE 要等盒子先装上有这一条的版本）；
 2. 下载新版本的包，逐个核对清单里的 SHA-256 和大小；
 3. `apk add --simulate` 看计划，计划里出现内核、kmod 或 bluez 就停（F50 跑的是厂商 5.4 内核）；
 4. 备份配对、证书、设置到 `/opt/autoplay-update-backup.tar.gz`；
@@ -68,7 +68,7 @@ ssh root@100.96.0.1 'cd /tmp/autoplay-upgrade && apk update && apk add --upgrade
     autoplay-jre-*_$(cat /etc/apk/arch).apk autoplay-[0-9]*.apk luci-app-autoplay-*.apk luci-i18n-autoplay-zh-cn-*.apk'
 ```
 
-之后的 1.3.2、1.4.0、1.4.1、1.4.2、1.4.3、1.5.0、1.5.1、1.5.2、1.5.3、1.6.0、1.6.1、1.6.2、1.6.3、1.6.4、1.6.5、1.6.6、1.6.7、1.6.8、1.6.9、1.6.10、1.7.0、1.7.1、1.7.2、1.8.0、1.8.1、1.8.2……都在设置页点一下。`apk` 的包签名（`--allow-untrusted`）仍未做：安全性由清单里的哈希和清单的签名保证，这是 WP9 剩下的一项。
+之后的 1.3.2、1.4.0、1.4.1、1.4.2、1.4.3、1.5.0、1.5.1、1.5.2、1.5.3、1.6.0、1.6.1、1.6.2、1.6.3、1.6.4、1.6.5、1.6.6、1.6.7、1.6.8、1.6.9、1.6.10、1.7.0、1.7.1、1.7.2、1.8.0、1.8.1、1.8.2、1.8.3……都在设置页点一下。`apk` 的包签名（`--allow-untrusted`）仍未做：安全性由清单里的哈希和清单的签名保证，这是 WP9 剩下的一项。
 
 ## 六、常见问题
 
