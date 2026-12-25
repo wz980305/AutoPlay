@@ -325,6 +325,10 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
   assert.match(css,/:root\[data-theme=light\] dialog, :root\[data-theme=light\] #overlay \{/,'the panel, its sheets and the waiting screen');
   assert.doesNotMatch(css,/:root\[data-theme=light\] (?!dialog|#overlay)/,'nothing else changes: the picture, its surround and the notices over it stay dark');
   assert.match(css,/#app \{[^}]*background:#000;/);
+  // A capsule too long for one line has two lines of about the same length (review 2026-12-25). On a phone the box
+  // page's 「CarPlay 正在使用中，请先断开再添加 iPhone」 broke after 「添」 and left 「加 iPhone」 on a line of its own.
+  assert.match(css,/\n\.capsule \{[^}]*text-wrap:balance;/);
+  assert.match(readFileSync(new URL('../../box/scripts/onecloud/settings_ui.py',import.meta.url),'utf8'),/\n\.capsule\{[^}]*text-wrap:balance;/,'and on the box page');
   { // 1.5.1: the panel's title bar sits where the box page's does. Its title and button end where the columns end
     // (1440 px at most, centred: half of it on each side here), the bar is --bar high plus its line, and narrow
     // windows take the box page's sizes - one root size down to 480 px, the box page's phone sizes below. A box test
