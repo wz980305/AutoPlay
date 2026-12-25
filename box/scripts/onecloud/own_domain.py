@@ -16,7 +16,8 @@ In both cases the box's own dnsmasq answers the name locally for the Tesla (tesl
 - The certificate comes from Let's Encrypt through acme.sh (bundled in acme/) with a DNS-01 challenge: only
   outgoing HTTPS, nothing has to reach the box, so it works over the SIM. It is installed in state/tls/own/,
   which boxnet wraps into the receiver's keystore; a new one loads on the next receiver start, never mid-drive.
-  Renewed when less than RENEW_DAYS remain, whenever the box is online.
+  Renewed in the last third of its life (renew_margin: 30 days before the end of a 90-day certificate, 21 of a
+  64-day one, 15 of a 45-day one), whenever the box is online.
 - The credentials reach acme.sh by its environment only (not its command line); they are never logged or shown.
 """
 import fcntl
@@ -43,10 +44,14 @@ TOKEN = re.compile(r"[A-Za-z0-9-]{16,64}")   # DuckDNS shows a UUID
 FQDN = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+")
 DNSPOD_ID = re.compile(r"\d{3,16}")              # DNSPod API ID (a number)
 DNSPOD_TOKEN = re.compile(r"[A-Za-z0-9]{16,64}")  # DNSPod API Token
-RENEW_DAYS = 30            # Let's Encrypt certificates last 90 days
+# Renewed this long before the end at most. Let's Encrypt's certificates last 90 days until 2027-02-10, 64 days from
+# then and 45 days from 2028-02-16: a shorter-lived one is renewed in the last third of its life (renew_margin).
+RENEW_DAYS = 30
 RECORD_REFRESH = 1800      # seconds between DuckDNS updates once one succeeded
 RECORD_RETRY = 60
 CERT_CHECK = 12 * 3600
+LATE = 3 / 4               # of the renewal time left without a renewal: the settings page says so (certificate_state)
+URGENT = 1 / 2             # of it left and acme.sh still says "not due": asked with --force (check_certificate)
 # Retries after a failed issue/renewal: 60 s, 2 min, 5 min, 15 min, then hourly; a WAN-up or NTP hotplug event
 # (the supervisor's wake file) tries at once. Daily drives shorter than an hour never renewed before
 # (reliability_audit #6).
@@ -148,6 +153,14 @@ def end_date(state):
     try:
         return time.strftime("%Y-%m-%d", time.strptime(out.stdout.strip().split("=", 1)[1], "%b %d %H:%M:%S %Y %Z"))
     except (IndexError, ValueError):
+        return None
+
+
+def installed(state):
+    """The installed chain's SHA-256, or None: whether a run left another certificate than it found."""
+    try:
+        return hashlib.sha256((Path(state) / "tls" / "own" / "fullchain.pem").read_bytes()).hexdigest()
+    except OSError:
         return None
 
 
@@ -351,7 +364,7 @@ class Maintainer(threading.Thread):
         try:
             # OpenSSL can time out or fail to start too, not just acme.sh. These failures must use
             # the same retry policy instead of ending the only renewal thread for this boot.
-            if certificate_for(self.state, self.name, RENEW_DAYS):
+            if not renewal_due(self.state, self.name):
                 self.cert_failures = 0
                 write_status(self.state, name=self.name, phase="ready")
                 return CERT_CHECK
@@ -367,7 +380,14 @@ class Maintainer(threading.Thread):
             renewing = certificate_for(self.state, self.name)
             write_status(self.state, name=self.name, phase="renewing" if renewing else "issuing")
             before = log.stat().st_mtime_ns if log.exists() else None
-            self.obtain()
+            was, span = installed(self.state), validity(self.state)
+            issued = self.obtain()
+            # acme.sh keeps a renewal time of its own (inside the CA's window, which may end a little after ours
+            # begins) and answers "not due" until then. With half of the renewal time gone it is no longer asked.
+            if (not issued and span and installed(self.state) == was
+                    and span[1] - time.time() < renew_margin(span) * URGENT):
+                self.say(f"certificate for {self.name}: acme.sh still calls it current, renewing it all the same")
+                issued = self.obtain(force=True)
             until = end_date(self.state)
         except InterruptedError:
             return CERT_CHECK
@@ -381,10 +401,17 @@ class Maintainer(threading.Thread):
             return delay
         self.cert_failures = 0
         write_status(self.state, name=self.name, phase="ready")
-        self.say(f"certificate for {self.name} installed until {until}; used from the next start")
+        if issued or installed(self.state) != was:
+            self.say(f"certificate for {self.name} installed until {until}; used from the next start")
+        else:
+            # Nothing new: until 1.8.3 this too was reported as "installed ...; used from the next start".
+            self.say(f"certificate for {self.name} is not due for renewal at the CA yet (until {until}); "
+                     f"asked again in {CERT_CHECK // 3600} h")
         return CERT_CHECK
 
-    def obtain(self):
+    def obtain(self, force=False):
+        """True when acme.sh issued a certificate, False when it kept the one it has (which is installed all the
+        same: it is newer than the installed one when an earlier run was cut off between the two steps)."""
         home = self.state / "acme"
         home.mkdir(mode=0o700, exist_ok=True)
         log = home / "acme.log"
@@ -397,9 +424,11 @@ class Maintainer(threading.Thread):
                 dns, extra_env = ["--dns", "dns_dp"], {"DP_Id": self.config["id"], "DP_Key": self.config["token"]}
             else:
                 dns, extra_env = ["--dns", "dns_duckdns"], {"DuckDNS_Token": self.config["token"]}
-            # 2: acme.sh still has a certificate it considers current; install that one.
-            if self.acme(["--issue", *dns, "--dnssleep", str(DNS_SLEEP), "-d", self.name,
-                          "--keylength", "ec-256"], log, extra_env) not in (0, 2):
+            # 2: acme.sh still has a certificate it considers current (its renewal time has not come); --force
+            # asks for a new one whatever that time is.
+            code = self.acme(["--issue", *dns, "--dnssleep", str(DNS_SLEEP), "-d", self.name,
+                              "--keylength", "ec-256", *(["--force"] if force else [])], log, extra_env)
+            if code not in ((0,) if force else (0, 2)):
                 raise RuntimeError("acme.sh could not obtain the certificate")
             with tempfile.TemporaryDirectory(dir=home) as scratch:
                 chain, key = Path(scratch) / "fullchain.pem", Path(scratch) / "key.pem"
@@ -407,6 +436,7 @@ class Maintainer(threading.Thread):
                               "--key-file", str(key)], log) != 0:
                     raise RuntimeError("acme.sh could not export the certificate")
                 self.install(chain, key)
+        return code == 0
 
     def install(self, chain, key):
         """Only a certificate for this name whose key matches replaces the installed one."""
@@ -484,45 +514,80 @@ def message(state, name):
     return "。".join(parts)
 
 
-_END = {}   # {chain path: (the file as it was read, its end)}: not_after()
+_SPAN = {}   # {chain path: (the file as it was read, (its start or None, its end))}: validity()
 
 
-def not_after(state):
-    """The installed certificate's end as a Unix time, or None. The status asks every 10 s: openssl is run again
-    only when the file is another one (a renewal replaces it), not six times a minute for a date that changes every
-    two months (review 2026-11-22)."""
+def validity(state):
+    """The installed certificate's start and end as Unix times, (start or None, end), or None. The status asks every
+    10 s: openssl is run again only when the file is another one (a renewal replaces it), not six times a minute for
+    dates that change every two months (review 2026-11-22)."""
     chain = Path(state) / "tls" / "own" / "fullchain.pem"
     try:
         stat = chain.stat()
     except OSError:
         return None
     seen = (stat.st_ino, stat.st_size, stat.st_mtime_ns)
-    kept = _END.get(str(chain))
+    kept = _SPAN.get(str(chain))
     if kept and kept[0] == seen:
         return kept[1]
-    out = _openssl("x509", "-noout", "-enddate", "-in", str(chain))
+    out = _openssl("x509", "-noout", "-startdate", "-enddate", "-in", str(chain))
     if out.returncode:
         return None
-    try:
-        import calendar
-        end = calendar.timegm(time.strptime(out.stdout.strip().split("=", 1)[1], "%b %d %H:%M:%S %Y %Z"))
-    except (IndexError, ValueError):
+    import calendar
+    dates = {}
+    for line in out.stdout.splitlines():
+        key, _, value = line.partition("=")
+        try:
+            dates[key.strip()] = calendar.timegm(time.strptime(value.strip(), "%b %d %H:%M:%S %Y %Z"))
+        except ValueError:
+            pass
+    if "notAfter" not in dates:
         return None
-    _END[str(chain)] = (seen, end)
-    return end
+    span = (dates.get("notBefore"), dates["notAfter"])
+    _SPAN[str(chain)] = (seen, span)
+    return span
 
 
-def certificate_state(state, name, now=None, soon_days=30):
+def not_after(state):
+    """The installed certificate's end as a Unix time, or None."""
+    span = validity(state)
+    return span[1] if span else None
+
+
+def renew_margin(span):
+    """Seconds before its end from which a certificate is renewed: the last third of its life, where Let's Encrypt
+    asks for the renewal (its renewal window lies around that point, and the bundled acme.sh keeps to that window),
+    and RENEW_DAYS at most. 30 days of 90, 21 of 64, 15 of 45. Until 1.8.3 it was 30 days whatever the certificate:
+    of a 64-day one that is nine days before acme.sh renews anything (review 2026-12-25)."""
+    start, end = span
+    most = RENEW_DAYS * 86400
+    return min(most, (end - start) / 3) if start is not None and end > start else most
+
+
+def renewal_due(state, name, now=None):
+    """There is no certificate for name, it has run out, or it is in the last third of its life. By the box clock,
+    which clock_floor keeps from running backwards."""
+    if not certificate_for(state, name):
+        return True
+    span = validity(state)
+    return not span or span[1] - (now if now is not None else time.time()) < renew_margin(span)
+
+
+def certificate_state(state, name, now=None):
     """The `certificate` domain of the status (docs/STATUS-MODEL.md): self_signed (no own name), ok,
-    expiring_soon (< soon_days), expired, renewing, issuing, failed; with not_after (ISO date) when known.
-    Judged by the box clock, which clock_floor keeps from running backwards."""
+    expiring_soon, expired, renewing, issuing, failed; with not_after (ISO date) when known.
+    Judged by the box clock, which clock_floor keeps from running backwards.
+    expiring_soon is a renewal that is late: a quarter of the time in which it should have happened is gone and the
+    old certificate is still the one installed (under 22.5 days of a 90-day certificate, 16 of 64, 11 of 45). Until
+    1.8.3 it was "under 30 days", which is also every day on which a shorter-lived certificate waits for its turn."""
     if not name:
         return {"state": "self_signed", "reason": None, "not_after": None}
     status = read_status(state)
     if status.get("name") != name:
         status = {}
     phase = status.get("phase")
-    end = not_after(state)
+    span = validity(state)
+    end = span[1] if span else None
     end_text = time.strftime("%Y-%m-%d", time.gmtime(end)) if end else None
     current = now if now is not None else time.time()
     if end is None:
@@ -535,7 +600,7 @@ def certificate_state(state, name, now=None, soon_days=30):
         return {"state": "expired", "reason": status.get("reason") if phase == "retry" else None, "not_after": end_text}
     if phase == "renewing":
         return {"state": "renewing", "reason": None, "not_after": end_text}
-    if end - current < soon_days * 86400:
+    if end - current < renew_margin(span) * LATE:
         return {"state": "expiring_soon", "reason": status.get("reason") if phase == "retry" else None, "not_after": end_text}
     return {"state": "ok", "reason": None, "not_after": end_text}
 
