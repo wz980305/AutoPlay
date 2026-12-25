@@ -196,6 +196,50 @@ class EndToEndTest {
         LabPhone(loopback, again.config.airPlayPort, keys).use { it.pairVerify(); assertEquals(246L, widthMm(it.info())) }
     }
 
+    /**
+     * A box stays on for hours, and every reverse gear, every other size and every walk away from the car ends a
+     * session or a page and begins another. Sixty of them one after the other, a third with the page leaving first:
+     * the receiver holds no more threads and no more open files after the sixtieth than after the twentieth (review
+     * 2026-12-25: 600 in a row left 22 threads and 121 open files, as many as 10 did).
+     */
+    @Test fun sessionsAndPagesLeaveNothingBehind() {
+        start()
+        val client = HttpClient.newHttpClient()
+        val keys = LabPhone.Keys()
+        fun status() = client.send(HttpRequest.newBuilder(URI("http://127.0.0.1:$httpPort/api/status")).build(), HttpResponse.BodyHandlers.ofString()).body()
+        fun held(): Pair<Int, Int> {
+            repeat(2) { System.gc(); Thread.sleep(100) }
+            return Thread.getAllStackTraces().keys.count { it.isAlive } to (java.io.File("/proc/self/fd").list()?.size ?: 0)
+        }
+        var early = 0 to 0
+        for (round in 0 until 60) {
+            val page = LabPage(URI("ws://127.0.0.1:$httpPort/ws?token=$TOKEN&page=lab$round"), client)
+            val phone = LabPhone(loopback, airPlayPort, keys)
+            try {
+                val screen = connect(phone, pair = round == 0)
+                assertNotNull("round $round: the page hears of the session", page.says("\"sessionActive\":true"))
+                screen.frame(ByteArray(60_000) { 0x65 }, 0)
+                for (i in 1..10) screen.frame(ByteArray(8_000) { 0x41 }, 33L * i)
+                assertNotNull("round $round: a picture", page.next(Wire.VIDEO_FRAME))
+                page.say("""{"type":"touch","contacts":[{"id":1,"x":0.5,"y":0.25,"down":true}]}""")
+                assertNotNull("round $round: the touch", phone.event("hidSendReport"))
+            } finally {
+                if (round % 3 == 0) { page.close(); phone.close() } else { phone.close(); page.close() }
+            }
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+            while (true) {
+                val now = status()
+                if ("\"sessionActive\":true" !in now && "\"viewers\":0" in now) break
+                assertTrue("round $round: the session or the page stayed: $now", System.nanoTime() < deadline)
+                Thread.sleep(10)
+            }
+            if (round == 19) early = held()
+        }
+        val late = held()
+        assertTrue("threads: ${early.first} after 20 sessions, ${late.first} after 60", late.first <= early.first + 6)
+        assertTrue("open files: ${early.second} after 20 sessions, ${late.second} after 60", late.second <= early.second + 12)
+    }
+
     @Test fun oneMessageCannotFillTheBoxsMemory() {
         start()
         val page = page()
