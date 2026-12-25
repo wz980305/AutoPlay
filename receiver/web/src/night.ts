@@ -15,8 +15,11 @@ export function isNight(mode: NightMode, now: Date, prefersDark: boolean, sun: S
   if (mode === 'day') return false;
   if (mode === 'night') return true;
   if (mode === 'system') return prefersDark;
-  const minutes = now.getHours() * 60 + now.getMinutes();
-  return minutes >= (sun ? sun.set : NIGHT_START) || minutes < (sun ? sun.rise : NIGHT_END);
+  const minutes = now.getHours() * 60 + now.getMinutes(), set = sun ? sun.set : NIGHT_START, rise = sun ? sun.rise : NIGHT_END;
+  // Far north in early summer the sun sets after midnight by the clock (Reykjavik in June: down at 00:05, up at 02:56):
+  // the night is the stretch between the two. Until 1.8.3 the rule for a sunset in the evening was applied to it too,
+  // and the whole day counted as night (review 2026-12-25).
+  return set < rise ? minutes >= set && minutes < rise : minutes >= set || minutes < rise;
 }
 
 /** When the schedule next turns day into night or back (epoch ms), for the box page to turn with it while it is open

@@ -257,6 +257,17 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
   assert.equal(nextTurn('schedule',on(12,0),()=>null),on(18,30).getTime(),'no sun: 18:30');
   assert.equal(nextTurn('schedule',on(12,0),()=>({rise:0,set:1440})),null,'midnight sun: nothing to turn at');
   for(const mode of ['system','day','night'])assert.equal(nextTurn(mode,on(12,0),()=>sun),null,mode);
+  { // Review 2026-12-25: where the sun sets after midnight by the clock, the night is from that sunset to the sunrise. Until
+    // 1.8.3 such a day was night from end to end, and nothing ever turned.
+    process.env.TZ='Atlantic/Reykjavik';
+    const june=sunTimes(new Date(2026,5,21,12),{lat:64.15,lon:-21.94}),at=(h,m,d=21)=>new Date(2026,5,d,h,m);
+    assert.ok(june.set<30&&june.rise>150&&june.rise<200,`Reykjavik on 21 June: down just after midnight, up before three (${june.rise}, ${june.set})`);
+    for(const [h,m,night] of [[12,0,false],[18,0,false],[23,59,false],[0,0,false],[0,30,true],[2,0,true],[3,30,false],[9,0,false]])
+      assert.equal(isNight('schedule',at(h,m),false,june),night,`Reykjavik in June at ${h}:${m}`);
+    assert.equal(nextTurn('schedule',at(12,0),()=>june),at(0,june.set,22).getTime(),'from noon: the sunset after midnight');
+    assert.equal(nextTurn('schedule',at(1,0),()=>june),at(0,june.rise).getTime(),'in that short night: the sunrise');
+    process.env.TZ='Australia/Sydney';
+  }
   assert.equal(boxPageUrl('100.96.0.1',18080,false,'panel',on(19,35).getTime()),`http://100.96.0.1:18080/?night=0&from=panel&turn=${on(19,35).getTime()/1000}`);
   assert.deepEqual(zonePlace('Australia/Sydney'),{lat:-33.9,lon:151.2});assert.deepEqual(zonePlace('Asia/Shanghai'),{lat:31.2,lon:121.5});
   assert.equal(zonePlace('Mars/Olympus'),null);
@@ -365,8 +376,9 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
   assert.ok(html.indexOf('<script>')<html.indexOf('<body'),'before the body');
   const vm=await import('node:vm');
   // 1.6.5: with today's sunrise and sunset kept by the bundle (f50-sun-times, "rise,set" in minutes), and without them.
-  for(const sun of [null,{rise:344,set:1175},{rise:0,set:1440},{rise:1440,set:0}])
-  for(const mode of [null,'schedule','system','day','night','nonsense'])for(const [h,m] of [[0,0],[5,43],[5,44],[6,29],[6,30],[12,0],[18,29],[18,30],[19,34],[19,35],[23,59]])for(const dark of [true,false]){
+  // {rise:176,set:5}: a sunset after midnight (Reykjavik in June, review 2026-12-25).
+  for(const sun of [null,{rise:344,set:1175},{rise:0,set:1440},{rise:1440,set:0},{rise:176,set:5}])
+  for(const mode of [null,'schedule','system','day','night','nonsense'])for(const [h,m] of [[0,0],[0,4],[0,5],[2,55],[2,56],[5,43],[5,44],[6,29],[6,30],[12,0],[18,29],[18,30],[19,34],[19,35],[23,59]])for(const dark of [true,false]){
     let theme=null;
     vm.runInNewContext(early,{localStorage:{getItem:key=>key==='f50-night-mode'?mode:key==='f50-sun-times'?(sun?`${sun.rise},${sun.set}`:null):null},Date:class{getHours(){return h}getMinutes(){return m}},
       matchMedia:query=>({matches:query==='(prefers-color-scheme: dark)'&&dark}),document:{documentElement:{setAttribute:(name,value)=>{if(name==='data-theme')theme=value}}}});
