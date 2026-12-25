@@ -5,5 +5,5 @@ plugins {
 
 allprojects {
     group = "com.playport"
-    version = "1.8.3"
+    version = "1.8.4"
 }
