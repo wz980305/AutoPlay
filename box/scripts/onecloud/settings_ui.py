@@ -207,10 +207,12 @@ progress::-webkit-progress-bar{background:var(--fill)} progress::-webkit-progres
    words reaches into the line over it and the notice's own edge (2026-12-22; it was 30 px high at 「小」). */
 .banner a{--h:max(44px,2.4rem);display:flex;align-items:center;min-height:var(--h);margin:calc(.35rem - (var(--h) - 1.68rem) / 2) 0 calc(.1rem - (var(--h) - 1.68rem) / 2);color:var(--tint);font-weight:600;text-decoration:none}
 /* What an action could not do (capsule(), 1.6.2): one sentence in a capsule at the page's foot, as the CarPlay page's
-   notices, gone by itself after 6 s - by CSS alone, so without JS too. 1.6.0-1.6.1: Apple's alert in the middle. */
+   notices, gone by itself after 6 s - by CSS alone, so without JS too. 1.6.0-1.6.1: Apple's alert in the middle.
+   Two lines of one are about as long as each other (text-wrap, 2026-12-25): on a phone 「CarPlay 正在使用中，请先断开
+   再添加 iPhone」 broke after 「添」. */
 .capsule{position:fixed;left:50%;bottom:max(var(--s4),env(safe-area-inset-bottom));z-index:10;transform:translateX(-50%);
 width:max-content;max-width:calc(100% - 2 * var(--s4));margin:0;padding:var(--s2) var(--s4);border-radius:1.4rem;
-background:var(--cap);border:1px solid var(--cap-edge);color:var(--cap-fg);font-size:1.05rem;line-height:1.4;text-align:center;
+background:var(--cap);border:1px solid var(--cap-edge);color:var(--cap-fg);font-size:1.05rem;line-height:1.4;text-align:center;text-wrap:balance;
 box-shadow:0 8px 30px rgba(0,0,0,.2);animation:rise .3s cubic-bezier(.2,.8,.2,1),fade .3s 6s forwards}
 @keyframes rise{from{opacity:0;transform:translate(-50%,10px)}}
 @keyframes fade{to{opacity:0;visibility:hidden}}

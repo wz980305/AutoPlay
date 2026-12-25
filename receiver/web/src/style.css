@@ -169,10 +169,11 @@ fieldset { border:0; padding:0; margin:0; min-width:0; }
    canvas costs the low-latency path, media_performance_audit #8). The toast sits bottom-centre, away from CarPlay's
    navigation banner at the top (viewer audit V12). Since 1.6.2 it is the page's only kind of notice (main.ts toast(),
    stay()): one short line, gone by itself, or staying while there can be no picture; one that leads to a fix is a
-   button with a chevron (.tap). 1.6.0-1.6.1 had Apple's alert for those. */
+   button with a chevron (.tap). 1.6.0-1.6.1 had Apple's alert for those. Where it takes two lines (a narrow window),
+   they are about as long as each other (text-wrap, 2026-12-25), as on the box page. */
 .capsule { position:absolute; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100vw - 2rem); padding:var(--space-2) var(--space-4); border-radius:1.4rem;
   background:var(--overlay); border:1px solid var(--overlay-edge);
-  color:#fff; font-size:1.3rem; line-height:1.4; text-align:center; box-shadow:0 8px 30px rgba(0,0,0,.4); }
+  color:#fff; font-size:1.3rem; line-height:1.4; text-align:center; text-wrap:balance; box-shadow:0 8px 30px rgba(0,0,0,.4); }
 #toast { bottom:max(var(--space-4),env(safe-area-inset-bottom)); pointer-events:none; animation:drop .3s cubic-bezier(.2,.8,.2,1); }
 #toast.tap { pointer-events:auto; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:var(--space-2); }
 #toast.tap::after { content:""; flex:none; width:.55rem; height:.55rem; border:solid currentColor; border-width:2.5px 2.5px 0 0; transform:rotate(45deg); opacity:.7; }

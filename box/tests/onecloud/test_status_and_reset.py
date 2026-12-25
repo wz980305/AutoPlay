@@ -316,6 +316,9 @@ class PageBannerTests(unittest.TestCase):
         self.assertNotIn('class="banner bad"', html)
         self.assertNotIn("scrim", html); self.assertNotIn("alertdialog", html)
         self.assertLess(html.index("<p class=capsule"), html.index(ui.SCRIPT), "the script finds the capsule")
+        # Too long for one line (a phone), its two lines are about as long as each other: this one broke after 「添」
+        # and left 「加 iPhone」 alone (review 2026-12-25).
+        self.assertRegex(html, r"\.capsule\{[^}]*text-wrap:balance;")
         # a result is no capsule
         self.assertNotIn("class=capsule", self.page.render(urllib.parse.urlencode({"m": "已拒绝此次配对。", "at": "phones"})))
         # a page that reloads itself waits for the capsule (6 s) and does it by script, at the address without the
