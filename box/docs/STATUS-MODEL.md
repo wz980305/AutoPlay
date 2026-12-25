@@ -101,8 +101,8 @@ on failure (`bridge_reasons.py`); the supervisor reads the last five.
 | `self_signed` | — | no own name (DuckDNS or DNSPod): the JVM self-signs, the car's browser warns once |
 | `issuing` | `route` (no default route yet), `dns` (provider or CA does not resolve), `waiting-for-internet`, or — | acme.sh is running, or the readiness probe says the network is not there yet (looked at every 15 s, no back-off spent; 1.1.0 D1) |
 | `ok` | — (`not_after`) | |
-| `renewing` | — | within the renewal window |
-| `expiring_soon` | retry reason or — | under 30 days: orange bar |
+| `renewing` | — | acme.sh is running for a certificate in the last third of its life (30 days before the end of a 90-day certificate, 21 of a 64-day one, 15 of a 45-day one; `own_domain.renew_margin`) |
+| `expiring_soon` | retry reason or — | the renewal is late: a quarter of the renewal time is gone and the old certificate is still the one installed (under 22.5 days of a 90-day certificate, 16 of 64, 11 of 45). Orange bar. Until 1.8.3: under 30 days, which a certificate renewed on time also passed through |
 | `expired` | retry reason or — | orange bar: renews when the box is online |
 | `failed` | `not-obtained`, or a failure code (1.1.0 D3): `curl<N>` (curl's exit code from acme.sh's log: 6 name lookup, 7 connect, 28 timeout), `timeout` (acme.sh's 600 s cap or openssl hanging), `network`, `certificate` (the issued chain did not verify), `acme` (anything else acme.sh refused) | the settings page turns the code into words (`own_domain.reason_text`); never a message, which could carry the token |
 
@@ -110,6 +110,11 @@ Retries 60/120/300/900 s then hourly; a WAN-up or NTP hotplug event wakes the
 maintainer at once (`/var/run/autoplay/wan-up`). Every acme.sh request runs through a
 curl shim with `--connect-timeout 10 --max-time 90 --retry 2` (`state/acme/bin/curl`,
 1.1.0 D2; acme.sh 3.1.6 itself sends requests without a timeout and stays byte-identical).
+
+acme.sh keeps a renewal time of its own, taken from the CA's renewal window, and answers 2 ("not due") until
+then. The box asks from the start of the last third of the certificate's life; an answer of 2 that leaves the
+installed certificate as it was is logged as "not due for renewal at the CA yet" and asked again 12 h later or at
+the next start. With half of the renewal time gone the box asks with `--force` (ADR-29).
 
 ### update — the online update (6e)
 

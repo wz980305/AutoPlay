@@ -16,14 +16,13 @@ import tempfile
 
 KEYSTORE_ALIAS = "playport"
 KEYSTORE_PASSWORD = "playport"   # constant in PlayPort's TlsCertificate.kt; protects nothing
-RENEW_DAYS = 30                  # own_domain renews this long before the certificate runs out (by the box clock)
 
 
 def _openssl(*args, cwd=None):
     subprocess.run(["openssl", *args], check=True, cwd=cwd, capture_output=True, timeout=120)
 
 
-def _leaf_current(leaf: Path, days=RENEW_DAYS) -> bool:
+def _leaf_current(leaf: Path, days) -> bool:
     """The certificate stays valid for `days` more (a box without a clock may run behind; it renews late)."""
     if not leaf.exists():
         return False

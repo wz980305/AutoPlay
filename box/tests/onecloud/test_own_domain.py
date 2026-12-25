@@ -27,7 +27,12 @@ FAKE_ACME = """#!/bin/sh
 echo "$*" >> "$FAKE_DIR/calls"
 [ -n "$DuckDNS_Token" ] && echo "token in environment" >> "$FAKE_DIR/calls"
 [ -n "$DP_Id" ] && [ -n "$DP_Key" ] && echo "dnspod credentials in environment" >> "$FAKE_DIR/calls"
-case " $* " in *" --issue "*) [ -n "$FAKE_SLEEP" ] && sleep "$FAKE_SLEEP"; exit "${FAKE_ISSUE:-0}" ;; esac
+case " $* " in *" --issue "*)
+    [ -n "$FAKE_SLEEP" ] && sleep "$FAKE_SLEEP"
+    # --force: a new certificate whatever acme.sh's own renewal time says (the one prepared in renewed/, if any).
+    case " $* " in *" --force "*) [ -d "$FAKE_DIR/renewed" ] && cp "$FAKE_DIR/renewed/"*.pem "$FAKE_DIR/"; exit "${FAKE_FORCED:-0}" ;; esac
+    exit "${FAKE_ISSUE:-0}" ;;
+esac
 while [ $# -gt 0 ]; do
     case "$1" in --fullchain-file) cp "$FAKE_DIR/fullchain.pem" "$2" ;; --key-file) cp "$FAKE_DIR/key.pem" "$2" ;; esac
     shift
@@ -132,8 +137,9 @@ class MaintainerTests(unittest.TestCase):
         record.start(); self.addCleanup(record.stop)
         self.stopped = threading.Event()
 
-    def maintainer(self, address="192.168.5.80", ready=None):
-        worker = own_domain.Maintainer(self.root, self.config, address, self.stopped, say=lambda _: None)
+    def maintainer(self, address="192.168.5.80", ready=None, said=None):
+        worker = own_domain.Maintainer(self.root, self.config, address, self.stopped,
+                                       say=said.append if said is not None else lambda _: None)
         worker.ready = ready or (lambda provider: None)   # the network is there unless a test says otherwise (D1)
         return worker
 
@@ -181,6 +187,102 @@ class MaintainerTests(unittest.TestCase):
         (self.fake / "calls").unlink()
         self.assertEqual(self.maintainer().check_certificate(), own_domain.CERT_CHECK)
         self.assertFalse((self.fake / "calls").exists(), "acme.sh not run while more than 30 days remain")
+
+    # Let's Encrypt's certificates last 64 days from 2027-02-10 and 45 from 2028-02-16 (review 2026-12-25) ---------
+
+    def later(self, days):
+        """The box clock `days` from now (the certificates here begin now)."""
+        return patch.object(own_domain.time, "time", return_value=time.time() + days * 86400)
+
+    def test_a_certificate_is_renewed_in_the_last_third_of_its_life(self):
+        day = 86400
+        self.assertEqual(own_domain.renew_margin((0, 90 * day)), 30 * day)
+        self.assertAlmostEqual(own_domain.renew_margin((0, 64 * day)) / day, 21.33, places=2)
+        self.assertEqual(own_domain.renew_margin((0, 45 * day)), 15 * day)
+        self.assertEqual(own_domain.renew_margin((0, 365 * day)), 30 * day, "never earlier than 30 days before the end")
+        self.assertEqual(own_domain.renew_margin((None, 64 * day)), 30 * day, "a start that could not be read: as before")
+        self.assertTrue(own_domain.renewal_due(self.state, self.name), "no certificate yet")
+        for life, still, due in ((90, 59, 61), (64, 42, 43), (45, 29, 31)):
+            with self.subTest(life=life):
+                make_certificate(self.fake, self.name, days=life)
+                own = self.state / "tls" / "own"; own.mkdir(parents=True, exist_ok=True)
+                shutil.copy(self.fake / "fullchain.pem", own); shutil.copy(self.fake / "key.pem", own)
+                now = time.time()
+                self.assertFalse(own_domain.renewal_due(self.state, self.name, now + still * 86400), f"day {still} of {life}")
+                self.assertTrue(own_domain.renewal_due(self.state, self.name, now + due * 86400), f"day {due} of {life}")
+                self.assertFalse(own_domain.renewal_due(self.state, self.name))
+        self.assertTrue(own_domain.renewal_due(self.state, "another.duckdns.org"), "a certificate for another name")
+
+    def test_acme_saying_not_due_is_neither_a_new_certificate_nor_a_warning(self):
+        # Until 1.8.3 the box asked 30 days before the end whatever the certificate. acme.sh (3.1.6) keeps to the CA's
+        # renewal window, 21 days before the end of a 64-day certificate, and answers 2 until then: the box installed
+        # the same certificate again, said "installed until ...; used from the next start" at every start, and its
+        # page said 「证书将于 … 到期」 for nine days of every 43.
+        make_certificate(self.fake, self.name, days=64)
+        said = []
+        worker = self.maintainer(said=said)
+        self.assertEqual(worker.check_certificate(), own_domain.CERT_CHECK)
+        self.assertIn("installed until", said[-1])
+        boxnet.ensure_keystore(self.state)   # the next start: the certificate is the one served
+        chain = (self.state / "tls" / "own" / "fullchain.pem").read_bytes()
+        with patch.dict(os.environ, FAKE_ISSUE="2"):
+            for day, state in ((40, "ok"), (44, "ok"), (50, "expiring_soon")):
+                with self.subTest(day=day), self.later(day):
+                    (self.fake / "calls").unlink(missing_ok=True); said.clear()
+                    self.assertEqual(worker.check_certificate(), own_domain.CERT_CHECK)
+                    self.assertEqual(own_domain.read_status(self.state)["phase"], "ready")
+                    self.assertEqual(own_domain.certificate_state(self.state, self.name, now=time.time())["state"], state)
+                    if day == 40:   # 24 days left: not yet in the last third, acme.sh is not even asked
+                        self.assertFalse((self.fake / "calls").exists())
+                        continue
+                    self.assertEqual(self.calls().count("--issue"), 1)
+                    self.assertNotIn("--force", self.calls(), "acme.sh's own time is respected while there is time")
+                    self.assertEqual(len(said), 1)
+                    self.assertIn("not due for renewal at the CA yet", said[0])
+                    self.assertNotIn("installed", said[0])
+                    self.assertEqual((self.state / "tls" / "own" / "fullchain.pem").read_bytes(), chain)
+                    self.assertTrue(own_domain.serving(self.state))
+                    self.assertNotIn("下次开机", own_domain.message(self.state, self.name), "nothing new waits for a start")
+
+    def test_with_half_the_renewal_time_gone_acme_is_no_longer_asked_whether_it_is_due(self):
+        make_certificate(self.fake, self.name, days=64)
+        said = []
+        worker = self.maintainer(said=said)
+        worker.check_certificate()
+        old = (self.state / "tls" / "own" / "fullchain.pem").read_bytes()
+        renewed = self.fake / "renewed"; renewed.mkdir()
+        make_certificate(renewed, self.name, days=64)
+        (self.fake / "calls").unlink(); said.clear()
+        with patch.dict(os.environ, FAKE_ISSUE="2"), self.later(54):   # 10 days left of 64: under a sixth
+            self.assertEqual(worker.check_certificate(), own_domain.CERT_CHECK)
+            issues = [line for line in self.calls().splitlines() if "--issue" in line]
+            self.assertEqual(len(issues), 2)
+            self.assertNotIn("--force", issues[0]); self.assertIn("--force", issues[1])
+            self.assertIn("installed until", said[-1])
+            self.assertNotEqual((self.state / "tls" / "own" / "fullchain.pem").read_bytes(), old)
+            self.assertEqual(own_domain.read_status(self.state)["phase"], "ready")
+        # A forced run that fails is a failure like any other: counted and retried.
+        (self.fake / "calls").unlink(); said.clear()
+        with patch.dict(os.environ, FAKE_ISSUE="2", FAKE_FORCED="1"), self.later(54 + 54):
+            self.assertEqual(worker.check_certificate(), own_domain.CERT_RETRIES[0])
+            self.assertEqual(own_domain.read_status(self.state)["phase"], "retry")
+            self.assertIn("deferred", said[-1])
+
+    def test_a_newer_certificate_acme_already_holds_is_installed_when_it_says_not_due(self):
+        # An earlier run cut off between issuing and installing: acme.sh answers 2, and what it holds is the new one.
+        make_certificate(self.fake, self.name, days=64)
+        said = []
+        worker = self.maintainer(said=said)
+        worker.check_certificate()
+        old = (self.state / "tls" / "own" / "fullchain.pem").read_bytes()
+        make_certificate(self.fake, self.name, days=64)   # what acme.sh has by now
+        said.clear()
+        with patch.dict(os.environ, FAKE_ISSUE="2"), self.later(44):
+            self.assertEqual(worker.check_certificate(), own_domain.CERT_CHECK)
+            self.assertNotIn("--force", self.calls())
+        self.assertIn("installed until", said[-1])
+        self.assertNotEqual((self.state / "tls" / "own" / "fullchain.pem").read_bytes(), old)
+        self.assertIn("下次开机时启用", own_domain.message(self.state, self.name))
 
     def test_a_certificate_for_another_name_is_refused(self):
         make_certificate(self.fake, "someone-else.duckdns.org")
@@ -274,7 +376,7 @@ class MaintainerTests(unittest.TestCase):
     def test_full_state_disk_does_not_end_certificate_maintenance(self):
         with patch.object(own_domain, 'save_json', side_effect=OSError('full')):
             own_domain.write_status(self.state, name=self.name, phase='retry')
-            with patch.object(own_domain, 'certificate_for', return_value=True):
+            with patch.object(own_domain, 'renewal_due', return_value=False):
                 self.assertEqual(self.maintainer().check_certificate(), own_domain.CERT_CHECK)
 
     def test_the_certificates_end_is_read_once_per_file(self):
@@ -283,11 +385,12 @@ class MaintainerTests(unittest.TestCase):
         self.assertIsNone(own_domain.not_after(self.state), "no certificate: openssl is not even asked")
         chain.parent.mkdir(parents=True, exist_ok=True)
         chain.write_text("first")
-        answer = Mock(returncode=0, stdout="notAfter=Jan 11 08:00:00 2027 GMT\n")
+        answer = Mock(returncode=0, stdout="notBefore=Oct 13 08:00:01 2026 GMT\nnotAfter=Jan 11 08:00:00 2027 GMT\n")
         with patch.object(own_domain, "_openssl", return_value=answer) as openssl:
             first = own_domain.not_after(self.state)
             self.assertEqual(time.strftime("%Y-%m-%d", time.gmtime(first)), "2027-01-11")
             self.assertEqual(own_domain.not_after(self.state), first)
+            self.assertEqual(own_domain.validity(self.state)[1] - own_domain.validity(self.state)[0], 90 * 86400 - 1)
             self.assertEqual(openssl.call_count, 1)
             # A renewal replaces the file: read again.
             renewed = chain.with_name("fullchain.new")
@@ -306,17 +409,24 @@ class MaintainerTests(unittest.TestCase):
     def test_certificate_state_for_the_status_model(self):
         self.assertEqual(own_domain.certificate_state(self.state, None)["state"], "self_signed")
         self.assertEqual(own_domain.certificate_state(self.state, self.name)["state"], "issuing")
-        make_certificate(self.fake, self.name, days=10)
         own = self.state / "tls" / "own"; own.mkdir(parents=True)
-        shutil.copy(self.fake / "fullchain.pem", own); shutil.copy(self.fake / "key.pem", own)
-        own_domain.write_status(self.state, name=self.name, phase="ready")
-        info = own_domain.certificate_state(self.state, self.name)
-        self.assertEqual(info["state"], "expiring_soon")
-        self.assertRegex(info["not_after"], r"\d{4}-\d{2}-\d{2}")
-        self.assertEqual(own_domain.certificate_state(self.state, self.name, now=time.time() - 60 * 86400)["state"], "ok")
-        self.assertEqual(own_domain.certificate_state(self.state, self.name, now=time.time() + 20 * 86400)["state"], "expired")
-        own_domain.write_status(self.state, name=self.name, phase="renewing")
-        self.assertEqual(own_domain.certificate_state(self.state, self.name)["state"], "renewing")
+        # expiring_soon is a renewal that is late (review 2026-12-25): a quarter of the renewal time gone, whatever the lifetime.
+        for life, on_time, late in ((90, 66, 68), (64, 47, 49), (45, 33, 34)):
+            with self.subTest(life=life):
+                make_certificate(self.fake, self.name, days=life)
+                shutil.copy(self.fake / "fullchain.pem", own); shutil.copy(self.fake / "key.pem", own)
+                own_domain.write_status(self.state, name=self.name, phase="ready")
+                at = lambda day: own_domain.certificate_state(self.state, self.name, now=time.time() + day * 86400)
+                self.assertEqual(at(0)["state"], "ok")
+                self.assertRegex(at(0)["not_after"], r"\d{4}-\d{2}-\d{2}")
+                self.assertEqual(at(on_time)["state"], "ok", "its renewal time, and not yet late")
+                self.assertEqual(at(late)["state"], "expiring_soon")
+                self.assertEqual(at(life + 1)["state"], "expired")
+                own_domain.write_status(self.state, name=self.name, phase="retry", reason="curl28")
+                self.assertEqual((at(late)["state"], at(late)["reason"]), ("expiring_soon", "curl28"))
+                self.assertEqual((at(on_time)["state"], at(on_time)["reason"]), ("ok", None))
+                own_domain.write_status(self.state, name=self.name, phase="renewing")
+                self.assertEqual(at(late)["state"], "renewing")
 
     def test_stopping_the_service_stops_acme(self):
         make_certificate(self.fake, self.name)
