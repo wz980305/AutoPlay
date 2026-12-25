@@ -23,6 +23,7 @@ const canvas = el<HTMLCanvasElement>('screen');
 const surface = el('surface');
 const screen = el('screen-container');
 const panel = el<HTMLDialogElement>('settings');
+const overlay = el('overlay'), app = el('app');
 const url = new URL(location.href);
 const fromUrl = url.searchParams.get('token');
 if (fromUrl) { localStorage.setItem('playport-token', fromUrl); url.searchParams.delete('token'); history.replaceState(null, '', url); }
@@ -264,7 +265,12 @@ const compatDisplay = compatDisplayOn(readFlag('f50-compat-display'), navigator.
 const video = new VideoPlayer(canvas, decoderError, () => {
   if (!active) return;
   if (!shownOnce) { startup.mark('firstFrameMs'); connection.send({type:'stats', stats:{ev:16,...startupStats()}}); }
-  frames++; reportFrames++; hudFrames++; if (!painted) unstay(); painted = true; shownOnce = true; el('overlay').hidden = true; el('app').dataset.live = 'true';
+  frames++; reportFrames++; hudFrames++; if (!painted) unstay(); painted = true; shownOnce = true;
+  // Only when it changes: writing `hidden` again, even with the value it has, makes the browser work out styles anew,
+  // and this runs for every frame (measured 2026-12-25 with scripts/soak.mjs: one recalculation a frame, and 0.64 ms
+  // of the main thread for a frame against 0.33 without it).
+  if (!overlay.hidden) overlay.hidden = true;
+  if (app.dataset.live !== 'true') app.dataset.live = 'true';
   if (holding) { holding = false; hideRecovering(); fit(); }
   if (wokeAt) { lifeEvent(14, { pictureMs: Math.round(performance.now() - wokeAt) }); wokeAt = 0; }
   const now = performance.now();

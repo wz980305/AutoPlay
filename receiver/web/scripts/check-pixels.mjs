@@ -95,6 +95,7 @@ async function open({ w, h, dsf, want, fast, display }) {
           this.picture = c;
         }
         const picture = this.picture; picture.timestamp = chunk.timestamp;
+        window.__decoded = (window.__decoded ?? 0) + 1;
         queueMicrotask(() => { if (this.state === 'configured') this.callbacks.output(picture); });
       }
       reset() { this.state = 'unconfigured'; }
@@ -151,6 +152,12 @@ async function open({ w, h, dsf, want, fast, display }) {
   });
   await page.goto(`${base}index.html`);
   const cdp = await ctx.newCDPSession(page);
+  await cdp.send('Performance.enable');
+  /** What the page has done so far: frames handed to the decoder, and the browser's own counts of style and layout work. */
+  async function work() {
+    const m = Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(x => [x.name, x.value]));
+    return { frames: await page.evaluate(() => window.__decoded ?? 0), styles: m.RecalcStyleCount, layouts: m.LayoutCount };
+  }
   /** What the page laid out, and what reached the screen: the row 100 device px down, as grey levels. */
   async function measure(tag) {
     await page.bringToFront();
@@ -182,7 +189,7 @@ async function open({ w, h, dsf, want, fast, display }) {
   const live = () => until('a picture', () => page.evaluate(() => document.getElementById('app').dataset.live === 'true'));
   /** Ends this window: the mock stream's timer would keep this script alive. */
   const close = async () => { stopStream(); await browser.close(); };
-  return { page, box, errors, measure, live, say, phonePause, linkHold, close };
+  return { page, box, errors, measure, work, live, say, phonePause, linkHold, close };
 }
 
 const results = [];
@@ -219,6 +226,16 @@ const note = (name, value) => { results.push([name, value]); console.log(`  ${na
   assert.equal(t.box.posts.length, 1, 'asked once');
   await sleep(2500);
   assert.equal(t.box.posts.length, 1, 'and not again for the same window');
+
+  // A steady picture is drawn and nothing else (review 2026-12-25). Until 1.8.3 the page wrote the waiting screen's `hidden` again
+  // for every frame, and the browser worked out the page's styles anew each time: one recalculation a frame, more
+  // than half of what the main thread did for it.
+  const w0 = await t.work(); await sleep(2000); const w1 = await t.work();
+  const steady = { frames: w1.frames - w0.frames, styleRecalculations: w1.styles - w0.styles, layouts: w1.layouts - w0.layouts };
+  note('two seconds of a steady picture', steady);
+  assert.ok(steady.frames > 50, 'frames flowed');
+  assert.ok(steady.styleRecalculations <= 6, 'no style work for a frame');
+  assert.ok(steady.layouts <= 2, 'and no layout');
 
   // A touch lands on the stream pixel under the finger: device pixel = CSS px x 1.53, of 1184 x 920.
   t.box.sent.length = 0;
