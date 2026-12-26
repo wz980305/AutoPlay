@@ -23,7 +23,7 @@ import urllib.parse
 
 import factory_reset
 import own_domain
-from pairing_window import PairingWindow
+from pairing_window import PairingWindow, WINDOW_LIMIT_SECONDS
 import settings_ui as ui
 import state as state_files
 import tesla_checks
@@ -119,16 +119,17 @@ def upgrade_failure(message):
 
 class SettingsPage:
     def __init__(self, state: Path, status, on_change, allowed_networks, admin="/cgi-bin/luci/admin/network/wireless",
-                 root=None, thermal=None):
+                 root=None, thermal=None, run=None):
         """status() -> dict for display (a status_model snapshot); on_change(reason) restarts the service;
         allowed_networks() -> the networks whose clients may use the page; admin: LuCI's Wi-Fi page;
         root: the program directory (factory reset); thermal() -> (temps by zone, cooling at work), as
-        platform_openwrt.thermal gives them (1.5.0; none: the page says nothing about heat)."""
+        platform_openwrt.thermal gives them (1.5.0; none: the page says nothing about heat); run: the supervisor's
+        directory, where what the page asks of the receiver goes (release.py)."""
         self.thermal = thermal or (lambda: ({}, {}))
         self.state = state
         self.root = root or state.parent
         self.admin = admin
-        self.pairing = PairingWindow(state.parent)
+        self.pairing = PairingWindow(state.parent, run)
         self.status, self.on_change, self.allowed = status, on_change, allowed_networks
         self.uci = factory_reset.subprocess.run   # the factory reset's uci runner (tests replace it)
         self.server = None
@@ -269,7 +270,15 @@ class SettingsPage:
             self.check_nonce(form)
             action = form.get("action")
             if action == "start":
+                if self.pairing.presence().get("active"):
+                    # The one radio looks round for the new iPhone: CarPlay ends for it, which is asked first.
+                    if form.get("confirmed") != "1":
+                        return {"ask": "add"}
+                    self.pairing.end_carplay(WINDOW_LIMIT_SECONDS)
                 self.pairing.start()
+                return ""
+            if action == "end":
+                self.pairing.end_carplay()   # until it is asked for: 接入 CarPlay here, 「连接 iPhone」 on the CarPlay page
                 return ""
             # What an action did shows where it happened (1.4.1): the list says it, or the group's footer does;
             # a banner at the top of the page is for states the owner has to act on, and for errors.
@@ -302,7 +311,12 @@ class SettingsPage:
                 # At once (1.6.0; until then a confirmation screen first). Apple's guidelines keep confirmations for
                 # what loses data unexpectedly: an upgrade loses none, is refused while CarPlay is in use, and goes
                 # back by itself when the new version does not start - as iOS starts on 「立即更新」.
-                message = update.launch(self.state.parent)
+                # With CarPlay in use it is asked first (until 1.8.4 it was refused, and nothing here could disconnect).
+                # CarPlay goes on until the new version is installed, and comes back by itself after that.
+                agreed = form.get("confirmed") == "1"
+                if not agreed and update.carplay_in_use(self.state.parent) and not update.running(self.state.parent):
+                    return {"ask": "update"}
+                message = update.launch(self.state.parent, carplay_ends=agreed)
                 # Started (or running already): the group shows the upgrade running. Refused (CarPlay in use) or failed
                 # to start: a capsule, as every action that could not be done (1.6.2; an alert in 1.6.0-1.6.1, a line in
                 # the group before).
@@ -322,7 +336,7 @@ class SettingsPage:
         if form.get("confirm", "").strip() != factory_reset.RESET_CONFIRMATION:
             raise ValueError(f"确认词不正确，请输入「{factory_reset.RESET_CONFIRMATION}」。")
         if self.pairing.presence().get("active"):
-            raise ValueError("CarPlay 正在使用中，请先断开再恢复出厂设置。")
+            self.pairing.end_carplay(60)   # the words typed are the consent
         identity = form.get("identity", "").strip() == factory_reset.IDENTITY_CONFIRMATION
         self.pairing.stop()
         try:
@@ -496,8 +510,7 @@ class SettingsPage:
         # invitation holds (1.6.0; until then a line under the group, and before that a screen of its own).
         joining = self.pairing.joining()
         connecting = bool(joining) and joining in devices and presence.get("active") != joining
-        rows = ui.phone_rows(devices, presence.get("active"), presence.get("last_phone"), nonce, not presence.get("active"),
-                             joining if connecting else None)
+        rows = ui.phone_rows(devices, presence.get("active"), presence.get("last_phone"), nonce, joining if connecting else None)
         add = (f'<form method=post action=/pair>{ui.hidden(nonce)}'
                '<button class="cell action" name=action value=start>添加 iPhone</button></form>')
         bluetooth = self.status().get("bluetooth") or {}
@@ -521,8 +534,10 @@ class SettingsPage:
     def entries_block(self, entries):
         if not entries:
             return ""
+        # Links since 2026-12-27: this page is most often open in the car's own browser, where the address had to be typed.
         return ui.group("在车机浏览器打开", "".join(
-            f'<div class=cell>{ui.tile("green", "screen")}<span class=main><b>{ui.url(u)}</b></span></div>' for u in entries))
+            f'<a class=cell href="{escape(u)}">{ui.tile("green", "screen")}<span class=main><b>{ui.url(u)}</b></span>'
+            '<span class=chev></span></a>' for u in entries))
 
     def admin_url(self):
         """LuCI's Wi-Fi page, on the router's own web server (port 80), not on this page's port (a 404 there)."""
@@ -557,20 +572,28 @@ class SettingsPage:
             found["iphone"] += ui.banner(("蓝牙未能启动", "正在重试，也可以重启盒子。"), "bad")
         phone = status.get("phone") or {}
         if phone.get("state") == "pairing-lost":
-            found["iphone"] += ui.banner(("有一部 iPhone 已不再与此盒子配对", "请删除后重新添加。"), "bad")
+            lost = phone.get("phone")
+            name = self.pairing.devices().get(lost) if lost else None
+            found["iphone"] += ui.banner((f"「{name}」已不再与此盒子配对" if name else "有一部 iPhone 已不再与此盒子配对",
+                                          "请在这部 iPhone 上打开「设置 → 蓝牙」，再点「添加 iPhone」。"), "bad")
         certificate = status.get("certificate") or {}
         if certificate.get("state") in ("expiring_soon", "expired", "failed"):
             until = certificate.get("not_after")
             title = {"expiring_soon": f"证书将于 {until} 到期", "expired": f"证书已于 {until} 过期",
                      "failed": "证书尚未申请成功"}[certificate["state"]]
-            uplink = (status.get("uplink") or {}).get("state")
-            advice = "盒子未联网，无法续签，请插入可上网的 SIM 卡。" if uplink == "offline" else "联网后会自动续签。"
+            uplink, reason = (status.get("uplink") or {}).get("state"), certificate.get("reason")
+            if reason in ("credentials", "limit"):   # a new try alone does not help
+                advice = f"{own_domain.reason_text(reason)}，{own_domain.advice(reason)}。"
+            else:
+                advice = "盒子未联网，无法续签，请插入可上网的 SIM 卡。" if uplink == "offline" else "联网后会自动续签。"
             found["net"] += ui.banner((title, ("车机会提示不安全。" if certificate["state"] == "expired" else "") + advice), "wait")
         identity = status.get("identity")
         if identity is False or (isinstance(identity, dict) and identity.get("state") == "missing"):
             # No credentials here: the F50's root password is the installer's, never 1234 (S3). How to put the files in
             # place is the install guide's business (1.6.0: the banner retold it in three clauses).
             found["iphone"] += ui.banner(("缺少 CarPlay 认证文件", "按「AI 安装说明」放置后将自动开始工作。"), "wait")
+        elif isinstance(identity, dict) and identity.get("state") == "unusable":
+            found["iphone"] += ui.banner(("CarPlay 认证文件无法使用", "请按「AI 安装说明」重新放置。"), "bad")
         # The network's warnings, one notice each (they come joined by 「；」, as LuCI shows them on one line). Each is
         # written "what：what to do" (supervisor_openwrt); a notice about the hotspot leads to OpenWrt's Wi-Fi page
         # itself (1.6.0: it said where that page is). 2.4 GHz works, so it is not red.
@@ -624,6 +647,21 @@ class SettingsPage:
             return ("删除 iPhone", "/", ui.group("", f'<div class=cell>{ui.tile("gray", "phone")}{ui.device_name(name, phone, twins)}</div>')
                     + f'<form method=post action=/pair>{ui.hidden(nonce, phone=phone, confirmed="1")}'
                     + ui.group("", '<button class="cell destructive" name=action value=remove>删除此 iPhone</button>') + '</form>')
+        # What an action does to a CarPlay in use is not to be seen from its button: these two say it, in one line.
+        active = self.pairing.presence().get("active")
+        if not active:
+            return None   # it has ended meanwhile: there is nothing to ask
+        name = self.pairing.devices().get(active, "iPhone")
+        in_use = (f'<div class="cell on">{ui.tile("green", "phone")}<span class=main><b>{escape(name)}</b></span>'
+                  '<span class=value>正在使用</span></div>')
+        if kind == "add":
+            return ("添加 iPhone", "/", ui.group("", in_use, "添加时会断开 CarPlay。")
+                    + f'<form method=post action=/pair>{ui.hidden(nonce, confirmed="1")}'
+                    + ui.group("", '<button class="cell action" name=action value=start>断开并添加</button>') + '</form>')
+        if kind == "update":
+            return ("立即升级", "/#update", ui.group("", in_use, "安装时会断开 CarPlay，完成后自动恢复。")
+                    + f'<form method=post action=/update>{ui.hidden(nonce, confirmed="1")}'
+                    + ui.group("", '<button class="cell action" name=action value=install>立即升级</button>') + '</form>')
         return None
 
     def render(self, query, host=""):
@@ -652,7 +690,7 @@ class SettingsPage:
             # Pairing in progress (1.2.0): the passkey and its buttons are the whole page. In the Tesla's windowed
             # browser (773x601 CSS px) they sat below the Wi-Fi group, off the screen. No categories and no chain
             # here: the panel says itself what is happening. Its title is the task, 取消 in the bar (1.6.0).
-            return ui.page("添加 iPhone", ui.flow(notice + block), True, done=ui.pair_cancel(nonce), capsule=capsule)
+            return ui.page("添加 iPhone", ui.flow(notice + block), connecting, done=ui.pair_cancel(nonce), capsule=capsule)
         presence = self.pairing.presence()
         phase = self.pairing.status().get("phase", "closed")
         entries = self.entries(status, host)

@@ -151,6 +151,9 @@ def main():
     parser.add_argument("--ap-interface-file", default="",
                         help="file naming the access point the iPhone joins, written once the Wi-Fi is up: the "
                              "receiver ends a session whose iPhone has left it")
+    parser.add_argument("--run-dir", type=Path, default=None,
+                        help="the supervisor's directory: its status file, which the CarPlay page's waiting screen tells "
+                             "from, and what the settings page asks of the receiver")
     parser.add_argument("--channel", type=int, required=True, help="AP channel; may not be up yet")
     parser.add_argument("--hotspot", type=Path, required=True, help="JSON {ssid, passphrase} of the Wi-Fi handed to the iPhone")
     parser.add_argument("--bind-wait", type=int, default=0,
@@ -207,6 +210,9 @@ def main():
                CARPLAY_PRESENCE_HELPER=str(root / "phone-presence.py"),
                CARPLAY_PRESENCE_INTERFACE=args.interface, CARPLAY_DEFAULT_PHONE="",
                CARPLAY_PRESENCE_STATE=str(state / "phone-presence.json"))
+    if args.run_dir:
+        env["CARPLAY_STATUS_FILE"] = str(args.run_dir / "status.json")
+        env["CARPLAY_RELEASE_FILE"] = str(args.run_dir / "release-request.json")   # release.py
     if args.web_host:
         env["CARPLAY_WEB_HOST"] = args.web_host
     if args.ap_interface_file:

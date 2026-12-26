@@ -26,14 +26,11 @@ fun main(args: Array<String>) {
         log.info("loaded settings from {}", bootstrap.stateDir.resolve("config.json"))
     }
 
-    val server = CarPlayServer(config, store)
-    try {
-        server.mfi
-    } catch (error: Exception) {
-        System.err.println("MFi identity unavailable: ${error.message}")
-        System.err.println("Provide identity/offline-mfi/{identity.pk8,certificate.p7b}.")
-        exitProcess(1)
-    }
+    // Without wireless CarPlay the identity is not needed yet: the box starts the receiver without one so that its page
+    // can say what is missing (review 2026-12-27). Files that cannot be used are the same to the driver, who read the
+    // browser's own "refused to connect" while the receiver gave up and was started again every minute.
+    val server = CarPlayServer(config, store).takeIf { !config.wireless || it.hasIdentity() }
+        ?: CarPlayServer(config.copy(wireless = false), store, identityUnusable = true)
 
     val webRoot = Path.of("web/dist").toAbsolutePath().normalize()
     val tls = TlsCertificate.loadOrCreate(config.stateDir, listOf(server.bindAddress))
@@ -89,7 +86,7 @@ fun main(args: Array<String>) {
         println("  (accept the self-signed certificate warning once; WebCodecs needs HTTPS)")
     }
     println("  Pairing PIN         : ${CarPlayServer.PAIRING_PIN}")
-    println("  Wireless bootstrap  : ${if (config.wireless) "enabled" else "disabled (start with --wireless)"}")
+    println("  Wireless bootstrap  : ${if (server.config.wireless) "enabled" else "disabled (start with --wireless)"}")
     println("  ------------------------------------------------------------------")
     println("  On the iPhone: Settings > General > CarPlay > available cars, then")
     println("  enter PIN ${CarPlayServer.PAIRING_PIN} when asked.")
@@ -98,11 +95,21 @@ fun main(args: Array<String>) {
     Runtime.getRuntime().addShutdownHook(
         Thread {
             log.info("shutting down")
+            runCatching { server.hub.goodbye() }
             runCatching { server.close() }
             runCatching { http.stop(1_000, 3_000) }
         },
     )
     Thread.currentThread().join()
+}
+
+private fun CarPlayServer.hasIdentity(): Boolean = try {
+    mfi
+    true
+} catch (error: Exception) {
+    System.err.println("MFi identity unavailable: ${error.message}")
+    System.err.println("Provide identity/offline-mfi/{identity.pk8,certificate.p7b}.")
+    false
 }
 
 private fun projectVersion(): String =

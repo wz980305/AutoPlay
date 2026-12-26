@@ -61,6 +61,28 @@ def own_certificate(state: Path):
     return (chain, key) if key.exists() and _leaf_current(chain, days=1) else None
 
 
+def serves_unfit(state: Path):
+    """A certificate of one's own is there, and what the receiver serves instead makes the browser warn: one it made
+    itself, or an older one that has run out or does so within a week. Until 1.8.4 a new certificate waited for the next
+    start whatever was served: an owner who set up the name at a desk, or left the box plugged in at home, came to a car
+    that still said the page was not safe (review 2026-12-27)."""
+    state = Path(state).resolve()
+    marker, own = state / "tls" / "leaf.san.json", own_certificate(state)
+    if not own:
+        return False
+    try:
+        served = json.loads(marker.read_text()).get("own")
+    except (OSError, ValueError, AttributeError):
+        return True   # its own
+    if served == hashlib.sha256(own[0].read_bytes()).hexdigest()[:16]:
+        return False
+    out = subprocess.run(["openssl", "pkcs12", "-in", str(keystore_path(state)), "-passin", f"pass:{KEYSTORE_PASSWORD}",
+                          "-clcerts", "-nokeys"], capture_output=True, timeout=30)
+    still = subprocess.run(["openssl", "x509", "-checkend", str(7 * 86400), "-noout"], input=out.stdout,
+                           capture_output=True, timeout=30)
+    return out.returncode != 0 or still.returncode != 0
+
+
 def ensure_keystore(state: Path):
     """Keep the receiver's keystore in step with the certificate of one's own. Returns True when the keystore
     was written or removed, i.e. the receiver has to restart to pick the change up (it reads it once).

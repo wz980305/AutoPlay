@@ -220,7 +220,13 @@ class PageBannerTests(unittest.TestCase):
 
     def test_pairing_lost_tells_the_owner_to_re_add(self):
         self.status.set("phone", "pairing-lost", "pairing-lost")
-        self.assertIn("请删除后重新添加", self.page.render(""))
+        self.assertIn("有一部 iPhone 已不再与此盒子配对", self.page.render(""))
+        # 2026-12-27: which one, and the way that works: the search finds it and pairs it anew
+        self.page.pairing.devices = lambda: {"02:00:00:00:00:01": "小王的 iPhone", "02:00:00:00:00:02": "小李的 iPhone"}
+        self.status.set("phone", "pairing-lost", "pairing-lost", phone="02:00:00:00:00:02")
+        html = self.page.render("")
+        self.assertIn("「小李的 iPhone」已不再与此盒子配对", html)
+        self.assertIn("再点「添加 iPhone」", html)
 
     def test_box_node_follows_bluetooth_and_receiver(self):
         self.status.set("bluetooth", "failed", "rfkill")

@@ -86,14 +86,21 @@ internal class LabIap2(private val link: Closeable? = null, private val send: (B
 
     override fun close() { closed = true; pump.interrupt(); runCatching { link?.close() } }
 
-    /** A bt-bridge that reaches this phone over loopback instead of Bluetooth: the box's command line and pipes stay. */
-    class Bridge(directory: Path) : Closeable {
+    /** A bt-bridge that reaches this phone over loopback instead of Bluetooth: the box's command line and pipes stay.
+     *  The iPhones named in the file `away` do not answer; `called` lists whom the box called, in order. */
+    class Bridge(private val directory: Path) : Closeable {
         private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        fun away(vararg phones: String) { Files.writeString(directory.resolve("away"), phones.joinToString("\n")) }
+        val called: List<String> get() = directory.resolve("called").let { if (Files.exists(it)) Files.readAllLines(it) else emptyList() }
         val path: Path = Files.writeString(directory.resolve("bt-bridge"), """
             |#!/usr/bin/env python3
-            |import os, socket, sys, threading
+            |import os, pathlib, socket, sys, threading
             |if '--print-address' in sys.argv:
             |    print('02:00:00:00:00:0C'); sys.exit()
+            |here, phone = pathlib.Path(__file__).parent, sys.argv[sys.argv.index('--address') + 1]
+            |with open(here / 'called', 'a') as called: called.write(phone + '\n')
+            |if (here / 'away').exists() and phone in (here / 'away').read_text().split():
+            |    print('bt-bridge: reason=page-timeout', file=sys.stderr); sys.exit(1)
             |link = socket.create_connection(('127.0.0.1', ${server.localPort}))
             |link.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             |print('bt-bridge: RFCOMM connected', file=sys.stderr, flush=True)

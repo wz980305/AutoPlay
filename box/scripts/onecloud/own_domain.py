@@ -36,6 +36,7 @@ import time
 import urllib.parse
 import urllib.request
 
+import boxnet
 from state import tesla_reaches, save_json
 
 SUFFIX = ".duckdns.org"
@@ -122,7 +123,8 @@ def forget_certificate(state):
 
 
 def update_record(config, address, timeout=15):
-    """Point the name at address (private addresses allowed). The DNSPod A record is managed in its console and
+    """Point the name at address (private addresses allowed); False when DuckDNS refuses: it answers KO to a sub-domain
+    or a token that is not the account's, and nothing else. The DNSPod A record is managed in its console and
     the box answers the name locally for the Tesla (OfflineChecks), so there is nothing to update here."""
     if config.get("provider") == "dnspod":
         return True
@@ -218,12 +220,29 @@ def curl_failure(log):
     return found[-1] if found else None
 
 
+# What acme.sh writes itself when its DNS hook could not set the record, and what Let's Encrypt answers to the sixth
+# certificate for one name within a week (a box set up over and over).
+HOOK_REFUSED = re.compile(r"Error adding TXT record to domain")
+CA_LIMIT = re.compile(r"rateLimited|too many certificates|too many failed", re.I)
+
+
 def failure_reason(error, log=None):
     """A short code for the status (D3): never a message, which may carry the token. The log is read only when
     this run wrote to it (the caller compares mtimes), so an old failure is not reported again."""
     code = curl_failure(log) if log else None
     if code:
         return "curl" + code
+    if log:
+        # The likeliest mistake of a first installation, a wrong token or a domain of another account, read
+        # 「申请未成功。请检查网络和 DNS 凭证」 like everything else (review 2026-12-27).
+        try:
+            text = Path(log).read_text(errors="replace")
+        except OSError:
+            text = ""
+        if CA_LIMIT.search(text):
+            return "limit"
+        if HOOK_REFUSED.search(text):
+            return "credentials"
     if isinstance(error, (TimeoutError, subprocess.TimeoutExpired)):   # acme.sh's cap, or openssl hanging
         return "timeout"
     if isinstance(error, ValueError):
@@ -247,7 +266,21 @@ def reason_text(reason):
         return "网络中断"
     if reason == "certificate":
         return "证书内容不对"
+    if reason == "credentials":
+        return "DNS 服务商未接受域名或 Token"
+    if reason == "limit":
+        return "此域名近期申请的证书过多"
     return "申请未成功"
+
+
+def advice(reason):
+    """What to do about it. The box tries again by itself whatever the reason; that helps against a network that was
+    not there, and never against a wrong token."""
+    if reason == "credentials":
+        return "请在 OpenWrt 后台核对"
+    if reason == "limit":
+        return "请过几天再看，盒子会自动重试"
+    return "请检查网络，盒子每小时重试"
 
 
 def curl_shim(home):
@@ -339,11 +372,13 @@ class Maintainer(threading.Thread):
                     try:
                         ok = update_record(self.config, self.address)
                     except (OSError, ValueError):   # no internet yet; URLError is an OSError
-                        ok = False
+                        ok = None
                     if ok:
                         self.sent, self.sent_at = self.address, now
-                    self.say(f"{self.config.get('provider', 'duckdns')} {self.name} -> {self.address}: {'OK' if ok else 'failed'}")
-                write_status(self.state, name=self.name, record="ok" if ok else "failed", address=self.address)
+                    self.say(f"{self.config.get('provider', 'duckdns')} {self.name} -> {self.address}: "
+                             f"{'OK' if ok else 'failed' if ok is None else 'refused'}")
+                write_status(self.state, name=self.name, record="ok" if ok else "failed" if ok is None else "refused",
+                             address=self.address)
                 next_record = now + (RECORD_RETRY if not ok else RECORD_REFRESH)
             if now >= next_cert:
                 next_cert = now + self.check_certificate()
@@ -402,7 +437,7 @@ class Maintainer(threading.Thread):
         self.cert_failures = 0
         write_status(self.state, name=self.name, phase="ready")
         if issued or installed(self.state) != was:
-            self.say(f"certificate for {self.name} installed until {until}; used from the next start")
+            self.say(f"certificate for {self.name} installed until {until}")
         else:
             # Nothing new: until 1.8.3 this too was reported as "installed ...; used from the next start".
             self.say(f"certificate for {self.name} is not due for renewal at the CA yet (until {until}); "
@@ -486,6 +521,10 @@ class Maintainer(threading.Thread):
                         process.wait()
 
 
+def reason_of(status):
+    return status.get("reason") if status.get("phase") == "retry" else None
+
+
 def message(state, name):
     """The settings page's line about the name and its certificate."""
     if not name:
@@ -496,14 +535,14 @@ def message(state, name):
     until = end_date(state) if certificate_for(state, name) else None
     if until:
         text = f"证书有效期至 {until}"
-        if not serving(state):
-            text += "，新证书下次开机时启用"
+        if not serving(state):   # supervisor_openwrt.use_certificate: at once when it matters and nobody looks
+            text += "，新证书在关闭 CarPlay 画面后启用" if boxnet.serves_unfit(state) else "，新证书下次开机时启用"
     else:
         phase, reason = status.get("phase"), status.get("reason")
-        text = {"issuing": "正在申请证书，通常几分钟，下次开机启用",
-                "renewing": "正在续签证书，下次开机启用",
+        text = {"issuing": "正在申请证书，通常需要几分钟",
+                "renewing": "正在续签证书",
                 "waiting": f"等待申请证书：{reason_text(reason)}",
-                "retry": f"证书暂未申请到：{reason_text(reason)}。请检查网络和 DNS 凭证，盒子每小时重试",
+                "retry": f"证书暂未申请到：{reason_text(reason)}。{advice(reason)}",
                 }.get(phase, "等待申请证书：盒子联网后自动开始")
     # One line under the name, iOS-style without a closing full stop (1.4.1); extra facts join it as sentences.
     parts = [text]
@@ -511,6 +550,8 @@ def message(state, name):
         parts.append(status.get("warning", "已保留原域名记录").rstrip("。"))
     if status.get("record") == "failed":
         parts.append(f"{name} 的解析更新失败，盒子会继续重试")
+    if status.get("record") == "refused" and reason_of(status) != "credentials":
+        parts.append("DuckDNS 未接受子域名或 Token，请在 OpenWrt 后台核对")
     return "。".join(parts)
 
 

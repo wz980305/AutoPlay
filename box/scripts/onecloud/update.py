@@ -831,7 +831,9 @@ def recover_journal(root, say, version, run_apk, cut):
     return "interrupted update: rollback failed"
 
 
-def install(root, openwrt=None, key=KEY):
+def install(root, openwrt=None, key=KEY, carplay_ends=False):
+    """carplay_ends: the owner has agreed that CarPlay in use ends for it (when the packages are installed, not while they
+    are downloaded; the new version's first invitation brings it back)."""
     root = Path(root)
     openwrt = is_openwrt() if openwrt is None else openwrt
     status_file = root / "state/update-status.json"
@@ -855,7 +857,7 @@ def install(root, openwrt=None, key=KEY):
         if not found.get("online"):
             raise UpdateError(f"{found.get('reason') or '此版本改动了系统'}，无法在线升级 {manifest['version']}："
                               "请按安装说明手动升级")
-        if carplay_in_use(root):
+        if carplay_in_use(root) and not carplay_ends:
             raise UpdateError("CarPlay 正在使用中，请停车并断开后再升级。")
         # Where the room must be: beside the program directory, where the backup and both package sets (this
         # release, and the installed one for the way back) are kept and apk unpacks. Until 1.6.9 the temporary
@@ -890,7 +892,7 @@ def running(root):
             and time.time() - state.get("at", 0) < 1200)
 
 
-def launch(root, openwrt=None):
+def launch(root, openwrt=None, carplay_ends=False):
     """Start an install apart from the autoplay service (it restarts that service, and procd would end a child with
     it). Returns a message for the page. A procd service made for this one run over ubus, not an init script, since
     installing a package starts every init script in it (default_postinst; the F50 began an update by itself when the
@@ -899,9 +901,10 @@ def launch(root, openwrt=None):
     openwrt = is_openwrt() if openwrt is None else openwrt
     if running(root):
         return "正在升级，请稍候"
-    if carplay_in_use(root):
+    if carplay_in_use(root) and not carplay_ends:   # asked and answered on the page before (since 2026-12-27)
         return "CarPlay 正在使用中，请停车并断开后再升级。"   # the page's capsule: one sentence (1.6.2)
-    install = [sys.executable, str(Path(__file__).resolve()), "install", "--root", str(root)]
+    install = [sys.executable, str(Path(__file__).resolve()), "install", "--root", str(root)] \
+        + (["--carplay-ends"] if carplay_ends else [])
     service = {"name": "autoplay-update", "instances": {"update": {"command": install, "stdout": True, "stderr": True}}}
     command = ["ubus", "call", "service", "set", json.dumps(service)]
     save(root / "state/update-status.json", {"phase": "starting", "message": "正在开始升级", "at": int(time.time()),
@@ -975,16 +978,17 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["check", "launch", "install", "keep"])
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent)
+    parser.add_argument("--carplay-ends", action="store_true", help="also while CarPlay is in use: its owner has agreed")
     args = parser.parse_args(argv)
     if args.command == "check":
         print(json.dumps(check(args.root), ensure_ascii=False))
         return 0
     if args.command == "launch":
-        print(launch(args.root))
+        print(launch(args.root, carplay_ends=args.carplay_ends))
         return 0
     if args.command == "keep":   # before `mu300-update apply`: so the new system installs AutoPlay again
         return keep_for_system_update(args.root)
-    return install(args.root)
+    return install(args.root, carplay_ends=args.carplay_ends)
 
 
 if __name__ == "__main__":
