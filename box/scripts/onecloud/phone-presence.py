@@ -175,6 +175,7 @@ class BluezNotReady(Exception):
 
 
 async def paired_phones():
+    """The paired, unblocked iPhones as {address: name}; the name is for the CarPlay page's waiting screen."""
     sys.path.insert(0, str(Path(__file__).resolve().parent / 'linux-bt-bridge/deps'))
     from dbus_next import BusType, Message, MessageType
     from dbus_next.aio import MessageBus
@@ -187,31 +188,40 @@ async def paired_phones():
         response = await asyncio.wait_for(bus.call(Message(destination='org.bluez', path='/',
             interface='org.freedesktop.DBus.ObjectManager', member='GetManagedObjects')), 2.5)
         if response.message_type == MessageType.ERROR:
-            return set()
-        result = set()
+            # bluetoothd is not on the bus yet: that is not "no iPhone was added", which the CarPlay page would say.
+            raise BluezNotReady()
+        result = {}
         for interfaces in response.body[0].values():
             props = interfaces.get('org.bluez.Device1', {})
             if (props.get('Paired') and props['Paired'].value and
                     not (props.get('Blocked') and props['Blocked'].value)):
-                result.add(props['Address'].value.upper())
+                address = props['Address'].value.upper()
+                result[address] = ' '.join(props['Alias'].value.split()) if 'Alias' in props else ''
         return result
     finally:
         bus.disconnect()
 
 
 PAIRED_CACHE_SECONDS = 300
+PAIRED_STAMP_SECONDS = 60
 
 
 def paired_cached(state, now, lookup):
-    """Live BlueZ pairing state; a recent answer covers a busy or briefly unreachable BlueZ."""
+    """Live BlueZ pairing state; a recent answer covers a busy or briefly unreachable BlueZ. The receiver reads who is
+    paired and what they are called from the state (BoxFiles.phones)."""
     try:
-        paired = lookup()
+        found = lookup()
     except Exception:
         if now - state.get('paired_at', -PAIRED_CACHE_SECONDS) < PAIRED_CACHE_SECONDS:
             return set(state.get('paired', []))
         raise
-    state['paired'], state['paired_at'] = sorted(paired), now
-    return paired
+    paired, names = sorted(found), dict(found) if isinstance(found, dict) else {}
+    # The stamp moves once a minute, not with every look: it alone had the file written every two seconds, all the time
+    # that a page waited for an iPhone.
+    age = now - state.get('paired_at', now - PAIRED_STAMP_SECONDS)
+    if paired != state.get('paired') or names != state.get('names') or not 0 <= age < PAIRED_STAMP_SECONDS:
+        state['paired'], state['names'], state['paired_at'] = paired, names, now
+    return set(paired)
 
 
 def pending_phone(path, boot, now):
@@ -224,7 +234,7 @@ def pending_phone(path, boot, now):
     return None
 
 
-LASTING = ('phones', 'last_phone')
+LASTING = ('phones', 'last_phone', 'paired', 'names')
 
 
 def _read_json(path):
@@ -291,8 +301,10 @@ def main():
             state.pop('declined', None)
             ok = grant_boot(state, boot_key(boot, os.environ.get('CARPLAY_NETWORK_EPOCH', '')))
             if ok:
-                # The configured default phone only seeds the migration above; a reset box has none.
-                output = state.get('last_phone') or invite_phone(state, paired_cached(
+                # The configured default phone only seeds the migration above; a reset box has none. One that was
+                # deleted on the box's page since is not called for a minute any more, at every start.
+                last = state.get('last_phone')
+                output = last if last and last in state.get('paired', [last]) else invite_phone(state, paired_cached(
                     state, now, lambda: asyncio.run(paired_phones())))
                 ok = bool(output)
         elif command == 'idle':

@@ -572,6 +572,27 @@ class ManagedPageTests(unittest.TestCase):
         self.assertNotIn("上次升级未完成", html)
         self.assertIn("已是最新", html)
 
+    def test_an_upgrade_with_carplay_in_use_asks_once_and_goes_ahead(self):
+        """Until 1.8.4 it was refused (「请停车并断开后再升级」) and nothing could disconnect: the owner took the iPhone off
+        the Wi-Fi by hand, and after the upgrade it did not come back (drive of 2026-12-20, review 2026-12-27)."""
+        import update
+        nonce = self.page.pairing.nonce
+        (self.state / "receiver").mkdir(exist_ok=True)
+        (self.state / "receiver/phone-presence.json").write_text('{"active": "02:00:00:00:00:01"}')
+        self.page.pairing.devices = lambda: {"02:00:00:00:00:01": "小王的 iPhone"}
+        with patch.object(update, "launch", return_value="已开始升级") as launch:
+            self.assertEqual(self.page.apply("/update", {"action": "install", "nonce": nonce}), {"ask": "update"})
+            launch.assert_not_called()
+            html = self.page.render("ask=update").split("<header>", 1)[1]
+            for part in ("<h1>立即升级</h1>", "小王的 iPhone", "正在使用", "安装时会断开 CarPlay，完成后自动恢复。",
+                         'href="/#update">取消', "value=install>立即升级"):
+                self.assertIn(part, html)
+            self.assertEqual(self.page.apply("/update", {"action": "install", "nonce": nonce, "confirmed": "1"}), "")
+            launch.assert_called_once_with(self.state.parent, carplay_ends=True)
+        # CarPlay ended by itself while the question stood: there is nothing to ask any more, the page is the page.
+        (self.state / "receiver/phone-presence.json").write_text("{}")
+        self.assertIn("<h1>AutoPlay 设置</h1>", self.page.render("ask=update"))
+
     def test_update_actions_need_the_page_and_start_apart(self):
         import update
         nonce = self.page.pairing.nonce
@@ -583,7 +604,7 @@ class ManagedPageTests(unittest.TestCase):
                 patch.object(update, "check", side_effect=lambda root: release.wait(5)) as check:
             # Started at once (1.6.0; 1.2.0 asked first): nothing to say at the top, the group shows it running (1.4.1).
             self.assertEqual(self.page.apply("/update", {"action": "install", "nonce": nonce}), "")
-            launch.assert_called_once_with(self.state.parent)
+            launch.assert_called_once_with(self.state.parent, carplay_ends=False)
             # Checking: no banner asking to reload; the group says "checking" and the page refreshes itself (1.4.1).
             self.assertEqual(self.page.apply("/update", {"action": "check", "nonce": nonce}), "")
             html = self.page.render("")
@@ -599,7 +620,7 @@ class ManagedPageTests(unittest.TestCase):
                 time.sleep(.02)
             self.assertEqual(check.call_count, 1, "one check at a time")
             self.assertNotIn("正在检查更新", self.page.render(""))
-        # Refused (CarPlay in use) or not started: a capsule, as every action that could not be done (1.6.2; an alert in
+        # Refused or not started: a capsule, as every action that could not be done (1.6.2; an alert in
         # 1.6.0-1.6.1, a line in the update group before); the page's reload waits for it.
         with patch.object(update, "launch", return_value="CarPlay 正在使用中，请停车并断开后再升级。"):
             with self.assertRaisesRegex(ValueError, "^CarPlay 正在使用中，请停车并断开后再升级。$"):

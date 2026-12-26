@@ -21,6 +21,7 @@ the local name.
 """
 import argparse
 import ipaddress
+import json
 import os
 from pathlib import Path
 import re
@@ -33,7 +34,7 @@ import threading
 import time
 import urllib.request
 
-from boxnet import ensure_keystore
+from boxnet import ensure_keystore, serves_unfit
 import clock_floor
 from settings_page import SettingsPage
 import state as state_files
@@ -307,7 +308,7 @@ def receiver_command(root, network, handoff_file, viewer, idle_release, wireless
             "--hotspot", str(handoff_file), "--interface", network["device"], "--web-host", "0.0.0.0",
             "--java", JAVA, "--settings-port", str(SETTINGS_PORT), "--viewer-port", str(viewer),
             "--idle-release", str(idle_release), "--tesla"] \
-        + ["--ap-interface-file", str(AP_FILE)] \
+        + ["--ap-interface-file", str(AP_FILE), "--run-dir", str(RUN)] \
         + ([] if wireless else ["--no-wireless"]) + (["--bind-wait", "120"] if wait else [])
 
 
@@ -365,6 +366,11 @@ def controller_reset(log_text):
     return f", reset {found[-1][0]} in {found[-1][1]} s" if found else ""
 
 
+def identity_refused(log_text):
+    """The receiver could not use the identity files (Main.kt) and serves its page without CarPlay."""
+    return "MFi identity unavailable" in (log_text or "")
+
+
 BRIDGE_REASON = re.compile(r"bt-bridge: (?:reason=([a-z-]+)|(RFCOMM connected))")
 # The receiver's log is read every 10 s for these and grows for as long as the receiver runs: its end is enough.
 RECEIVER_LOG_TAIL = 256 << 10
@@ -383,6 +389,12 @@ def bridge_reasons(log_text):
         else:
             reasons.append(reason)
     return reasons
+
+
+def last_invited(log_text):
+    """The Bluetooth address of the iPhone the last invitation was for (WirelessBootstrap.kt), or None."""
+    found = re.findall(r"wireless bootstrap: iPhone=((?:[0-9A-F]{2}:){5}[0-9A-F]{2}) ", log_text or "")
+    return found[-1] if found else None
 
 
 def log_tail(path, limit=RECEIVER_LOG_TAIL):
@@ -570,6 +582,18 @@ class ReceiverManager:
         except Exception:   # noqa: BLE001 - connection refused, TLS failure, timeout: not alive
             return False
 
+    def watched(self):
+        """Whether a page is open or CarPlay is up; True as well when the receiver does not say."""
+        context = ssl.create_default_context()
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        try:
+            with urllib.request.urlopen(f"https://127.0.0.1:{self.viewer}/api/status", timeout=3, context=context) as answer:
+                status = json.loads(answer.read(65536))
+            return bool(status["viewers"] or status["sessionActive"])
+        except Exception:   # noqa: BLE001 - still starting, stopping, or an answer of another kind
+            return True
+
     def launch(self, network, wireless, wait=False):
         self.generation += 1
         self.network, self.wireless, self.wanted = network, wireless, True
@@ -657,6 +681,13 @@ def main():
     def identity_ok():
         return all(path.is_file() and path.stat().st_size > 0 for path in identity)
 
+    def identity_mark():
+        """Which files these are, by size and time; what is in them is the receiver's business alone."""
+        try:
+            return [(path.stat().st_size, path.stat().st_mtime_ns) for path in identity]
+        except OSError:
+            return None
+
     if args.check:
         print("Service configuration and runtime files checked; no services changed")
         return
@@ -721,7 +752,7 @@ def main():
 
     trusted = []   # the network the settings page serves, once the Wi-Fi is known (it starts after that)
     settings = SettingsPage(state, status.snapshot, request_reexec, lambda: list(trusted), root=root,
-                            thermal=read_thermal)
+                            thermal=read_thermal, run=RUN)
     offline_checks = OfflineChecks(state, platform=platform)
     maintainer = []   # own_domain.Maintainer, when an own name is set
     handoff_file = RUN / "handoff.json"
@@ -733,7 +764,9 @@ def main():
 
     bluetooth = BluetoothManager(platform, root, state, status, say)
     receiver = ReceiverManager(platform, status, say, viewer, command)
-    guard = {name: supervision.Guard(name, say) for name in ("tesla", "plumbing", "warning", "wifi", "certificate", "system", "phone", "update")}
+    guard = {name: supervision.Guard(name, say) for name in ("tesla", "plumbing", "warning", "wifi", "certificate", "serving",
+                                                             "system", "phone", "update")}
+    refused = []   # the identity files the receiver could not use (identity_mark)
 
     def wifi_status(network, reason=None):
         if network:
@@ -744,6 +777,12 @@ def main():
     def certificate_status():
         info = own_domain.certificate_state(state, name if ddns else None)
         status.set("certificate", info["state"], info.get("reason"), not_after=info.get("not_after"))
+
+    def use_certificate():
+        """A certificate that has just been obtained, at once instead of from the next start, when the one served makes the
+        browser warn and nobody looks at the page (the receiver reads its keystore once and has to start again)."""
+        if ddns and receiver.wanted and serves_unfit(state) and not receiver.watched() and ensure_keystore(state):
+            receiver.relaunch(why="new certificate")
 
     def update_status():
         found, progress = update.read(state / "update-check.json"), update.read(state / "update-status.json")
@@ -763,6 +802,9 @@ def main():
     def system_status():
         data = platform.diagnostics()
         temp = data.get("temp_c")
+        # The kernel holds the processor back for heat: the CarPlay page tells the driver, as the box's own page does
+        # (settings_page.SettingsPage.heat). A key of its own, since the receiver's checks write the domain anew.
+        status.update(slowed=any(name.startswith("cpu") for name in read_thermal()[1]))
         if temp is not None:
             extra = {"temp_c": temp}
             if temp >= 95:
@@ -786,8 +828,15 @@ def main():
 
     def phone_status():
         presence = state_files.load_json(state / "receiver/phone-presence.json", {}) or {}
-        phone, reason = phone_state(presence, reasons=bridge_reasons(log_tail(RUN / "receiver.log"))[-5:])
-        status.set("phone", phone, reason, active=presence.get("active"))
+        said = log_tail(RUN / "receiver.log")
+        phone, reason = phone_state(presence, reasons=bridge_reasons(said)[-5:])
+        # Which one has forgotten the box: with two of them the page could not say (review 2026-12-27).
+        status.set("phone", phone, reason, active=presence.get("active"),
+                   phone=last_invited(said) if phone == "pairing-lost" else None)
+        if have_identity and not refused and identity_refused(said):
+            refused.append(identity_mark())
+            status.set("identity", "unusable", "files-unusable")
+            say("MFi identity files cannot be used: the CarPlay page says so until they are replaced")
 
     try:
         mark("supervisor start" + start_times())
@@ -912,7 +961,10 @@ def main():
                 else:
                     receiver.launch(network, True)
         else:
-            say("MFi identity missing: settings page only, CarPlay starts once the files are added")
+            # The CarPlay page all the same (review 2026-12-27): without it the address the owner was given answered with
+            # the browser's own "refused to connect", which says nothing about files.
+            say("MFi identity missing: the CarPlay page says so, CarPlay starts once the files are added")
+            receiver.launch(network, False)
         say(f"AutoPlay services started on {network['ssid']} ({host}, channel {network['channel']})")
         plan = plan_of(network)
         misses = supervision.Misses(limit=3)
@@ -920,6 +972,9 @@ def main():
         while not stopped.wait(TICK):
             if not have_identity and identity_ok():
                 request_reexec("MFi identity added")
+                continue
+            if refused and identity_ok() and identity_mark() != refused[0]:
+                request_reexec("MFi identity replaced")
                 continue
             # Rate-limited internally. Persist hourly even without WAN/NTP events (or when the
             # certificate thread consumed the shared wake file before this loop saw it).
@@ -933,6 +988,7 @@ def main():
                 guard["phone"](phone_status)
                 guard["system"](system_status)
                 guard["certificate"](certificate_status)
+                guard["serving"](use_certificate)
                 guard["update"](update_status)
                 found = guard["wifi"](platform.handoff)
                 if found is None:

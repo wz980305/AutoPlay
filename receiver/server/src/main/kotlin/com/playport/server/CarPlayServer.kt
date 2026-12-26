@@ -65,7 +65,18 @@ internal class IdleReleaseTimer(startedAt: Long, private val releaseMs: Long) {
     }
 }
 
-class CarPlayServer(val config: ServerConfig, private val configStore: ConfigStore? = null) : Closeable {
+class CarPlayServer(
+    val config: ServerConfig,
+    private val configStore: ConfigStore? = null,
+    /** What the box's launcher says through the environment (run-receiver.py); a test says it itself. */
+    private val env: Map<String, String> = System.getenv(),
+    /** Between two looks of the supervisor, and from one invitation to the next at the least. */
+    private val lookMs: Long = SUPERVISOR_INTERVAL_MS,
+    private val callPauseMs: Long = CALL_PAUSE_MS,
+    /** The identity files are there and cannot be used: no wireless CarPlay, and the page says why. */
+    private val identityUnusable: Boolean = false,
+    private val isThisBox: (String) -> Boolean = ::fromThisBox,
+) : Closeable {
     private val log = LoggerFactory.getLogger("playport")
 
     val identity = AirPlayIdentityStore.loadOrCreate(config.stateDir)
@@ -105,7 +116,9 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
     @Volatile private var lastBootstrapAt = System.nanoTime() / 1_000_000
     private val closed = AtomicBoolean(false)
     private var wirelessGeneration = 0L
-    private val presenceHelper = System.getenv("CARPLAY_PRESENCE_HELPER")
+    private val presenceHelper = env["CARPLAY_PRESENCE_HELPER"]
+    /** The box has a phone helper: it says whom to invite. */
+    val asksPresence: Boolean get() = presenceHelper != null
     @Volatile private var sessionEnded = false
     private val closingForDisplay = AtomicBoolean(false)
     @Volatile private var bootInvite = false
@@ -115,7 +128,22 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
     /** One invitation for the owner of a session that dropped by itself (1.4.1, WirelessSessionRecovery). */
     private val sessionRecovery = WirelessSessionRecovery()
     /** Whether that owner is still on the box's Wi-Fi while its session looks alive (StationWatch). */
-    private val stationWatch = StationWatch(StationWatch.fromEnvironment())
+    private val stationWatch = StationWatch(StationWatch.fromEnvironment(env))
+
+    /** Whom to invite while somebody waits at a page, and what the page is told meanwhile (review 2026-12-27). */
+    private val round = CallRound()
+    private val files = BoxFiles.fromEnvironment(env)
+    /** What pages asked for since the supervisor looked last: true for a tap, false for a page that opened or came back. */
+    private val wishes = java.util.concurrent.LinkedBlockingQueue<Boolean>(8)
+    /** The iPhone the running invitation, or the last one, is for, and why each one's last came to nothing (BoxNote.why). */
+    @Volatile private var calledPhone: String? = null
+    private val whys = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val notRecognized = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private var bootCalls = 0
+    /** CarPlay ended on the box's own page (BoxFiles.Release): nobody is invited meanwhile. */
+    @Volatile private var release: BoxFiles.Release? = null
+    private var releaseSeen: String? = null
+    private var releasedAt = 0L
 
     /** duckAudio / unduckAudio commands seen, for the log. */
     private val ducks = java.util.concurrent.atomic.AtomicLong(0)
@@ -133,7 +161,60 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
     /** The invited iPhone accepted the Bluetooth bootstrap and is about to join the Wi-Fi. */
     fun handoffAccepted() {
         handoffAcceptedAt = System.nanoTime() / 1_000_000
+        calledPhone?.let { notRecognized.remove(it); if (whys[it] != "wifi") whys.remove(it) }
+        tell()
     }
+
+    /** An invitation to [phone] is on its way. */
+    fun invitationSent(phone: String) {
+        calledPhone = phone
+        tell()
+    }
+
+    /** The invitation to [phone] ended without a yes; [reason] is the bridge's word for it (bridge_reasons.py). */
+    fun invitationFailed(phone: String, reason: String?) {
+        val why = when (reason) {
+            "page-timeout", "timeout" -> "absent"
+            // The page says "delete it and add it again" after two in a row, as the box's own page does (pairing_lost).
+            "pairing-lost", "auth-failed" -> if (notRecognized.merge(phone, 1, Int::plus)!! >= 2) "unpaired" else "refused"
+            "not-paired" -> "unpaired"
+            // The box's own Bluetooth, or an invitation called off: nothing about the iPhone.
+            "powered-off", "no-adapter", "bluez-gone", "busy", "aborted", null -> return
+            else -> "refused"
+        }
+        if (why != "unpaired" && reason != "pairing-lost" && reason != "auth-failed") notRecognized.remove(phone)
+        whys[phone] = why
+        tell()
+    }
+
+    /** Tells the pages what the box knows about the wait (BoxNote). Sent on only when it changed. */
+    private fun tell() {
+        val now = System.nanoTime() / 1_000_000
+        val phones = if (asksPresence) files.phones() else null
+        val waiting = config.wireless && !hub.live
+        val calling = wireless?.running == true || round.on(now) || (bootInvite && now < bootDeadline) || files.granted(now) != null
+        val step = when {
+            !waiting || release != null -> null
+            activeSession != null || joiningAfterHandoff(now, handoffAcceptedAt) -> "joining"
+            calling && !phones.isNullOrEmpty() -> "calling"
+            else -> null
+        }
+        // While one is being called the note is about that one. Afterwards it names the one that needs something done;
+        // when several were simply not there, none.
+        val about = if (step != null) calledPhone
+            else listOf("unpaired", "wifi", "refused").firstNotNullOfOrNull { why -> whys.entries.firstOrNull { it.value == why }?.key }
+                ?: whys.keys.singleOrNull()
+        val status = files.status()
+        hub.setBoxNote(status.copy(
+            lacks = if (identityUnusable) "identity-unusable" else status.lacks,
+            phones = phones?.size,
+            step = step,
+            phone = phones?.firstOrNull { it.address == about }?.name?.takeIf { waiting },
+            why = if (!waiting || release != null) null else about?.let { whys[it] } ?: "absent".takeIf { step == null && whys.size > 1 },
+            ended = release != null && release?.untilMs == null,
+        ))
+    }
+
     /**
      * The invitation [link] failed. Right after a display change the phone is there and its Bluetooth link from the
      * session just closed was still going down (br-connection-canceled): invite it again at once. The supervisor's
@@ -204,7 +285,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         idleNote?.takeIf { it !== Thread.currentThread() }?.join(6_000)
         return runCatching {
             val process = ProcessBuilder(listOf("/usr/bin/python3", helper, command) + args)
-                .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+                .redirectError(ProcessBuilder.Redirect.DISCARD).apply { environment().putAll(env) }.start()
             // BlueZ lookups slow down while a phone is being bootstrapped; give the helper room.
             if (!process.waitFor(6, java.util.concurrent.TimeUnit.SECONDS)) {
                 process.destroyForcibly()
@@ -284,6 +365,9 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
                 StepTimes.seconds(now - session.startedAtMillis))
             activeSession = session
             if (presenceHelper != null) sessionRecovery.active(selectedPhone)
+            round.end()
+            whys.clear()
+            notRecognized.clear()
             bootInvite = false
             invitedPhone = null
             handoffAcceptedAt = Long.MIN_VALUE / 2
@@ -293,6 +377,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
             presenceLearned = false
             stationWatch.watch(session.host)
             hub.setSessionState(true, null)
+            tell()
         }
 
         override fun onSessionEnded(session: AirPlaySession) {
@@ -321,6 +406,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
                     display.width, display.height, display.fps, if (display.hevc) "h265" else "h264")
             }
             hub.setSessionState(false, null, restarting = forDisplay)
+            tell()
         }
 
         override fun onDeviceInfo(session: AirPlaySession, info: AirPlayDeviceInfo) {
@@ -382,6 +468,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
     fun start() {
         hub.inputHandler = ::routeInput
         hub.onApplyDisplay = ::applyDisplay
+        hub.onInvite = { tapped -> wishes.offer(tapped) }
         hub.onLocation = { carLocation.update(it) }
         hub.onSetLocation = { enabled, datum -> setCarLocation(enabled, datum?.let { CarLocation.Datum.of(it) }) }
         hub.carLocationState = { carLocation.enabled to carLocation.datum.id }
@@ -396,6 +483,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         bootInvite = selectedPhone != null
         if (!bootInvite && presenceHelper != null) selectedPhone = selectPhone()
         bootDeadline = System.nanoTime() / 1_000_000 + BOOTSTRAP_STALE_MS
+        endAsked(System.nanoTime() / 1_000_000)   // ended on the box's page, and the receiver started again meanwhile
         startAirPlayListener()
         // The handoff hands the iPhone this address directly, and it accepts the Bluetooth invitation
         // ~5 s later, so mDNS (5.3 s to announce on the S805) need not delay the invitation. Without
@@ -405,7 +493,8 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
                 .onSuccess { if (closed.get()) runCatching { it?.close() } else advertiser = it }
                 .onFailure { log.warn("mDNS advertisement failed: {}", it.message) }
         }, "mdns-start").apply { isDaemon = true; start() }
-        if (config.wireless && (presenceHelper == null || bootInvite || selectedPresent())) {
+        if (config.wireless && release == null && (presenceHelper == null || bootInvite || selectedPresent())) {
+            bootCalls++
             wireless = WirelessBootstrap(this).also { it.start() }
         }
         startSupervisor()
@@ -417,7 +506,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
      * presence check and the first invitation see the network. Gives up after the limit.
      */
     private fun awaitBindAddress() {
-        val limit = System.getenv("CARPLAY_BIND_WAIT_MS")?.toLongOrNull() ?: return
+        val limit = env["CARPLAY_BIND_WAIT_MS"]?.toLongOrNull() ?: return
         val deadline = System.nanoTime() / 1_000_000 + limit
         while (runCatching { java.net.NetworkInterface.getByInetAddress(bindAddress) }.getOrNull() == null) {
             if (System.nanoTime() / 1_000_000 >= deadline || closed.get()) {
@@ -457,12 +546,25 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
                     // The launcher's wait for this port (Launcher.awaitAirPlay), once at every start. The helper was asked
                     // about it as about an iPhone, 1.6 s of address requests that nobody answers, and during the first
                     // minute it was given a session of its own (review 2026-12-22).
-                    if (fromThisBox(socket.inetAddress.hostAddress)) {
+                    if (isThisBox(socket.inetAddress.hostAddress)) {
+                        socket.close()
+                        continue
+                    }
+                    if (held(System.nanoTime() / 1_000_000)) {
+                        log.info("CarPlay was ended on the box's page; rejecting AirPlay connection from {}", socket.remoteSocketAddress)
                         socket.close()
                         continue
                     }
                     val incomingPhone = presenceResult("admit", socket.inetAddress.hostAddress)
                     val current = activeSession
+                    // The box's page gave the turn to another iPhone (接入 CarPlay): the one that had it does not come
+                    // back in between.
+                    val granted = files.granted(System.nanoTime() / 1_000_000)
+                    if (current == null && granted != null && incomingPhone != null && incomingPhone != granted) {
+                        log.info("another iPhone was given the turn; rejecting AirPlay connection from {}", socket.remoteSocketAddress)
+                        socket.close()
+                        continue
+                    }
                     if (current != null) {
                         // A second phone must never replace an active or negotiating session. The
                         // owner returning after a Wi-Fi drop replaces its own stale session instead.
@@ -635,114 +737,25 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         return true
     }
 
-    /** Only a fresh Wi-Fi presence proof permits re-invitation after the boot attempt. */
+    private var absentChecks = 0
+    private lateinit var idleTimer: IdleReleaseTimer
+    private var releaseMs = IDLE_RELEASE_MS
+
+    /** Looks after the connection every [lookMs], and at once when a page asks for an iPhone. After the boot attempt only
+     *  a fresh Wi-Fi presence proof permits an invitation, or somebody waiting at a page (CallRound). */
     private fun startSupervisor() {
-        if (!config.wireless) return
+        releaseMs = env["CARPLAY_IDLE_RELEASE_SECONDS"]?.toLongOrNull()?.coerceAtLeast(0)?.times(1000) ?: IDLE_RELEASE_MS
+        if (config.wireless && releaseMs == 0L) log.info("idle release off: CarPlay stays connected without a viewer")
+        // The boot invitation has the full wait for a page; so does every connection accepted later (IdleReleaseTimer).
+        idleTimer = IdleReleaseTimer(System.nanoTime() / 1_000_000, releaseMs)
         Thread({
-            var absentChecks = 0
-            val releaseMs = System.getenv("CARPLAY_IDLE_RELEASE_SECONDS")?.toLongOrNull()?.coerceAtLeast(0)?.times(1000)
-                ?: IDLE_RELEASE_MS
-            if (releaseMs == 0L) log.info("idle release off: CarPlay stays connected without a viewer")
-            // The boot invitation has the full wait for a page; so does every connection accepted later (IdleReleaseTimer).
-            val idleTimer = IdleReleaseTimer(System.nanoTime() / 1_000_000, releaseMs)
             while (!closed.get()) {
                 try {
-                    Thread.sleep(SUPERVISOR_INTERVAL_MS)
+                    var wish = wishes.poll(lookMs, java.util.concurrent.TimeUnit.MILLISECONDS)
+                    while (true) wish = (wishes.poll() ?: break) || wish == true
                     if (closed.get()) return@Thread
-                    val now = System.nanoTime() / 1_000_000
-                    // Learn the phone's Wi-Fi identity before an idle release can end its session: a phone invited
-                    // right after pairing, with no page open, was released first and then never invited again,
-                    // being unknown on this Wi-Fi (F50, 2026-10-19).
-                    if (activeSession != null && !presenceLearned) lastPeer?.let { peer ->
-                        selectedPhone?.let { phone ->
-                            presenceLearned = presence("remember", peer, phone, activeSession?.controllerId.orEmpty())
-                        }
-                    }
-                    when (idleTimer.action(now, hub.viewerCount > 0, activeSession)) {
-                        IdleAction.RELEASE -> {
-                            sessionRecovery.cancel()
-                            log.info("no viewer for {} s: CarPlay released until a page opens", releaseMs / 1000)
-                            synchronized(this@CarPlayServer) {
-                                ++wirelessGeneration
-                                val link = wireless
-                                wireless = null
-                                link?.close()
-                            }
-                            runCatching { activeSession?.close() }
-                            continue
-                        }
-                        IdleAction.WAIT -> continue
-                        IdleAction.RESUME -> {
-                            log.info("a viewer opened the page: inviting the iPhone again")
-                            restartWireless()
-                            continue
-                        }
-                        IdleAction.NONE -> {}
-                    }
-                    if (activeSession != null) {
-                        lastBootstrapAt = now
-                        absentChecks = 0
-                        if (stationWatch.gone()) {
-                            // Left the Wi-Fi: end the session now rather than when its keepalive gives up (~12 s
-                            // more), so that the one invitation back (WirelessSessionRecovery) goes out at once.
-                            log.info("the iPhone (Wi-Fi ..{}) left the access point {} checks ago: ending its session",
-                                stationWatch.address?.takeLast(5), StationWatch.MISSES)
-                            runCatching { activeSession?.close() }
-                        }
-                        continue
-                    }
-                    if (presenceHelper == null) {
-                        // Preserve the legacy policy on receivers that did not opt in.
-                        if (wireless?.running != true && now - lastBootstrapAt >= 20_000) restartWireless()
-                        continue
-                    }
-                    if (joiningAfterHandoff(now, handoffAcceptedAt)) continue
-                    if (handoffStalled(now, handoffAcceptedAt) && !handoffRetried) {
-                        // First time on a hotspot, an iPhone joined the Wi-Fi after accepting but never
-                        // opened AirPlay; one more invitation started CarPlay at once (2026-10-11). The
-                        // phone's address on this network is not learned yet, so skip the presence check.
-                        handoffRetried = true
-                        log.info("invited phone accepted the handoff but did not connect; inviting it once more")
-                        restartWireless(confirmedPresent = true)
-                        continue
-                    }
-                    if (bootInvite && now < bootDeadline) {
-                        if (wireless?.running != true && now - lastBootstrapAt >= 5_000) restartWireless()
-                        continue
-                    }
-                    bootInvite = false
-                    if (recoverWirelessSession(now)) continue
-                    invitedPhone?.takeIf { now - invitedAt >= DECLINE_AFTER_MS }?.let { phone ->
-                        // An online phone that ignores invitations must not block the next person.
-                        invitedPhone = null
-                        presence("decline", phone)
-                        log.info("invited phone did not start CarPlay; backing off before inviting it again")
-                    }
-                    val candidate = selectPhone()
-                    val present = candidate != null
-                    if (!present) {
-                        absentChecks++
-                        // A single missed ARP must not cancel an in-flight Bluetooth handshake.
-                        if (absentChecks < 3 || now - lastBootstrapAt < 15_000) continue
-                        synchronized(this@CarPlayServer) {
-                            if (activeSession == null && wireless != null) {
-                                ++wirelessGeneration
-                                val previous = wireless
-                                wireless = null
-                                previous?.close()
-                                log.info("phone absent from receiver Wi-Fi; waiting without invitations")
-                            }
-                        }
-                        continue
-                    }
-                    absentChecks = 0
-                    val changed = candidate != selectedPhone
-                    if (!changed && !shouldRestartWireless(activeSession != null, wireless?.running == true,
-                            now - lastBootstrapAt, present, sessionEnded)) continue
-                    if (activeSession != null) continue
-                    selectedPhone = candidate
-                    log.info("eligible paired phone selected; restoring CarPlay")
-                    restartWireless(confirmedPresent = true)
+                    if (config.wireless) look(System.nanoTime() / 1_000_000, wish)
+                    tell()
                 } catch (interrupted: InterruptedException) {
                     Thread.currentThread().interrupt()
                     return@Thread
@@ -753,11 +766,195 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         }, "carplay-supervisor").apply { isDaemon = true; start() }
     }
 
+    /** One look at the connection. [wish]: a page asked for an iPhone since the last one (true: somebody tapped). */
+    private fun look(now: Long, wish: Boolean?) {
+        endAsked(now)
+        // Learn the phone's Wi-Fi identity before an idle release can end its session: a phone invited
+        // right after pairing, with no page open, was released first and then never invited again,
+        // being unknown on this Wi-Fi (F50, 2026-10-19).
+        if (activeSession != null && !presenceLearned) lastPeer?.let { peer ->
+            selectedPhone?.let { phone ->
+                presenceLearned = presence("remember", peer, phone, activeSession?.controllerId.orEmpty())
+            }
+        }
+        if (wish != null) somebodyWaits(now, wish)
+        when (idleTimer.action(now, hub.viewerCount > 0, activeSession)) {
+            IdleAction.RELEASE -> {
+                sessionRecovery.cancel()
+                log.info("no viewer for {} s: CarPlay released until a page opens", releaseMs / 1000)
+                dropWireless()
+                runCatching { activeSession?.close() }
+                return
+            }
+            IdleAction.WAIT -> return
+            IdleAction.RESUME -> if (!round.on(now)) {   // the page's own round does it, below
+                log.info("a viewer opened the page: inviting the iPhone again")
+                restartWireless()
+                return
+            }
+            IdleAction.NONE -> {}
+        }
+        if (activeSession != null) {
+            lastBootstrapAt = now
+            absentChecks = 0
+            if (stationWatch.gone()) {
+                // Left the Wi-Fi: end the session now rather than when its keepalive gives up (~12 s
+                // more), so that the one invitation back (WirelessSessionRecovery) goes out at once.
+                log.info("the iPhone (Wi-Fi ..{}) left the access point {} checks ago: ending its session",
+                    stationWatch.address?.takeLast(5), StationWatch.MISSES)
+                runCatching { activeSession?.close() }
+            }
+            return
+        }
+        if (presenceHelper == null) {
+            // Preserve the legacy policy on receivers that did not opt in.
+            if (wireless?.running != true && now - lastBootstrapAt >= 20_000) restartWireless()
+            return
+        }
+        if (now >= bootDeadline) bootInvite = false
+        if (held(now)) return
+        if (joiningAfterHandoff(now, handoffAcceptedAt)) return
+        if (handoffStalled(now, handoffAcceptedAt) && !handoffRetried) {
+            // First time on a hotspot, an iPhone joined the Wi-Fi after accepting but never
+            // opened AirPlay; one more invitation started CarPlay at once (2026-10-11). The
+            // phone's address on this network is not learned yet, so skip the presence check.
+            // The page says that it did not join: twice in the drive records its Wi-Fi was off (2026-12-20).
+            handoffRetried = true
+            selectedPhone?.let { whys[it] = "wifi" }
+            log.info("invited phone accepted the handoff but did not connect; inviting it once more")
+            restartWireless(confirmedPresent = true)
+            return
+        }
+        if (round.on(now)) {
+            callNext(now)
+            return
+        }
+        if (bootInvite) {
+            if (wireless?.running != true && now - lastBootstrapAt >= callPauseMs) {
+                bootCalls++
+                restartWireless()
+            }
+            return
+        }
+        if (recoverWirelessSession(now)) return
+        invitedPhone?.takeIf { now - invitedAt >= DECLINE_AFTER_MS }?.let { phone ->
+            // An online phone that ignores invitations must not block the next person.
+            invitedPhone = null
+            presence("decline", phone)
+            log.info("invited phone did not start CarPlay; backing off before inviting it again")
+        }
+        val candidate = selectPhone()
+        val present = candidate != null
+        if (!present) {
+            absentChecks++
+            // A single missed ARP must not cancel an in-flight Bluetooth handshake.
+            if (absentChecks < 3 || now - lastBootstrapAt < 15_000) return
+            if (dropWireless()) log.info("phone absent from receiver Wi-Fi; waiting without invitations")
+            return
+        }
+        absentChecks = 0
+        val changed = candidate != selectedPhone
+        if (!changed && !shouldRestartWireless(activeSession != null, wireless?.running == true,
+                now - lastBootstrapAt, present, sessionEnded)) return
+        if (activeSession != null) return
+        selectedPhone = candidate
+        log.info("eligible paired phone selected; restoring CarPlay")
+        restartWireless(confirmedPresent = true)
+    }
+
+    /** Calls off the invitation, one about to go out as well; whether one was under way. */
+    private fun dropWireless(): Boolean = synchronized(this) {
+        ++wirelessGeneration
+        val link = wireless ?: return false
+        wireless = null
+        link.close()
+        true
+    }
+
+    /** Somebody opened a page, came back to it or tapped 「连接 iPhone」 on it, and there is no CarPlay: a round of
+     *  invitations to every paired iPhone begins (CallRound). */
+    private fun somebodyWaits(now: Long, tapped: Boolean) {
+        if (presenceHelper == null || activeSession != null) return
+        release?.let {
+            // Ended on the box's page. While that page is at work (an iPhone being added) it says itself when it is over;
+            // ended by the owner, CarPlay comes back when asked for, or for whoever opens a page much later.
+            if (it.untilMs != null || (!tapped && now - releasedAt < ENDED_FOR_MS)) return
+            release = null
+        }
+        if (!round.on(now)) {
+            whys.clear()
+            handoffRetried = false
+            log.info("a page {} for CarPlay: inviting the paired iPhones in turn", if (tapped) "asks" else "waits")
+        }
+        // The last one used has just been called after the start; that counts.
+        val last = selectedPhone.takeIf { bootInvite && now < bootDeadline }
+        round.begin(now, if (last == null) emptyMap() else mapOf(last to bootCalls.coerceAtMost(2)))
+    }
+
+    /** The round's next invitation, once the one before it is over. The first goes out at once; before each one after it
+     *  the box looks whether an iPhone is on its Wi-Fi, which takes the helper a second or two. */
+    private fun callNext(now: Long) {
+        val granted = files.granted(now)
+        if (granted == null || granted == selectedPhone) {
+            if (now - lastBootstrapAt < callPauseMs) return
+            if (wireless?.running == true && now - lastBootstrapAt < CALL_LIMIT_MS) return
+        }
+        // Nobody known to be paired: the helper asks Bluetooth, which may just have come up.
+        val phones = files.phones()?.map { it.address } ?: emptyList()
+        val present = if (granted == null && (phones.isEmpty() || round.begun)) selectPhone() else null
+        val phone = granted ?: round.next(phones, present) ?: present ?: return
+        if (closed.get() || activeSession != null || release != null) return
+        selectedPhone = phone
+        restartWireless(confirmedPresent = true)
+        invitedPhone = null   // not one that can be "declined": it was not seen on the Wi-Fi first
+    }
+
+    /** CarPlay ended on the box's own page, to add or change an iPhone, to upgrade, or because the owner wished it
+     *  (release-request.json, settings_page.py). Until 1.8.4 that page answered 「请先断开」, and the only way to do so
+     *  was to take the iPhone off the Wi-Fi by hand; after the upgrade it then did not come back by itself (drive of
+     *  2026-12-20: the box had to be power-cycled). */
+    private fun endAsked(now: Long) {
+        val request = files.release()
+        if (request == null) {
+            release = null
+            return
+        }
+        if (request.id == releaseSeen) return
+        releaseSeen = request.id
+        if (request.untilMs != null && request.untilMs <= now) return
+        log.info("CarPlay ended on the box's page")
+        release = request
+        releasedAt = now
+        bootInvite = false
+        round.end()
+        whys.clear()
+        sessionRecovery.cancel()
+        dropWireless()
+        runCatching { activeSession?.close() }
+    }
+
+    /** Nobody is invited or let in: CarPlay was ended on the box's page and that is not over. An iPhone given the turn
+     *  there ends it. */
+    private fun held(now: Long): Boolean {
+        val until = (release ?: return false).untilMs
+        if (files.granted(now) == null && (until == null || now < until)) return true
+        release = null
+        return false
+    }
+
     /**
      * Applies a new display configuration and restarts CarPlay so the phone re-negotiates the
      * display. Returns null on success or a human-readable error.
      */
-    fun applyDisplay(request: DisplayRequest): DisplayOutcome {
+    fun applyDisplay(asked: DisplayRequest): DisplayOutcome {
+        var request = asked
+        if (asked.page.isNotEmpty() && hub.watchedElsewhere(asked.page)) {
+            // The picture belongs to another page: what this one works out for itself (its window's shape, a codec its
+            // browser cannot decode) is left alone, what its owner picks (size, frame rate) goes to the picture there is.
+            if (asked.reason != "manual") return DisplayOutcome(left = true)
+            request = asked.copy(width = display.width, height = display.height, hevc = display.hevc, areas = display.areas,
+                area = display.area, realWidthMm = display.realWidthMm)
+        }
         val (width, height, fps, uiScale, hevc) = request
         DisplayState.validate(width, height, fps)?.let { return DisplayOutcome(it) }
         val areas = request.areas.takeIf { it.size > 1 } ?: emptyList()
@@ -827,7 +1024,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
     }
 
     private fun displayKeepLinkMs(): Long =
-        System.getenv("CARPLAY_DISPLAY_KEEP_LINK_MS")?.toLongOrNull()?.coerceIn(0, 20_000) ?: 0L
+        env["CARPLAY_DISPLAY_KEEP_LINK_MS"]?.toLongOrNull()?.coerceIn(0, 20_000) ?: 0L
 
     /**
      * The one invitation for the owner of a session that dropped by itself (WirelessSessionRecovery), sent over
@@ -854,7 +1051,7 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
     /** confirmedPresent: the caller has just seen the selected phone on the network (skips a ~2.4 s re-check). */
     @Synchronized
     private fun restartWireless(confirmedPresent: Boolean = false) {
-        if (!config.wireless || closed.get()) return
+        if (!config.wireless || closed.get() || release != null) return
         val generation = ++wirelessGeneration
         sessionEnded = false
         lastBootstrapAt = System.nanoTime() / 1_000_000
@@ -929,6 +1126,14 @@ class CarPlayServer(val config: ServerConfig, private val configStore: ConfigSto
         /** Music gain under a prompt when duckAudio names no usable volume (about -14 dB). */
         private const val DUCK_DEFAULT_LEVEL = 0.2
         private const val SUPERVISOR_INTERVAL_MS = 2_000L
+        /** From one invitation to the next at the least, however quickly the first came to nothing. */
+        private const val CALL_PAUSE_MS = 5_000L
+        /** An invitation without a yes after this long gives the next iPhone its turn (the bridge gives up on one that
+         *  does not answer after 8 s; one that answers and then says nothing would hold the round up). */
+        private const val CALL_LIMIT_MS = 30_000L
+        /** CarPlay ended by the owner stays ended for a page that merely opens within this time (the way back from the
+         *  box's page is one). */
+        private const val ENDED_FOR_MS = 600_000L
         private const val QUICK_RETRY_DELAY_MS = 1_500L
         internal const val QUICK_RETRY_WINDOW_MS = 15_000L
         internal const val QUICK_RETRIES = 2

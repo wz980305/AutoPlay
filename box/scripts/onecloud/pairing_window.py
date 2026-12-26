@@ -10,6 +10,8 @@ import sys
 import threading
 import time
 
+import release
+
 PHONE = re.compile(r'(?:[0-9A-F]{2}:){5}[0-9A-F]{2}')
 GRANT_SECONDS = 90
 # An open window waits up to its timeout (180 s) for someone to start pairing; each attempt (a phone picked
@@ -17,6 +19,9 @@ GRANT_SECONDS = 90
 # WINDOW_LIMIT_SECONDS in all. A retry late in the window was cut off while the iPhone was confirming (F50, 2026-10-19).
 ATTEMPT_SECONDS = 120
 WINDOW_LIMIT_SECONDS = 600
+# A search that found nobody says so on its screen until it is left or begun again, this long at the most.
+NOTHING_SECONDS = 600
+AGAIN_SECONDS = 25   # s an iPhone whose old pairing was dropped may take to show up again (a new look round takes ~10)
 
 
 def attempt_deadline(deadline, now, opened):
@@ -41,8 +46,9 @@ def save_json(path, value):
 
 
 class PairingWindow:
-    def __init__(self, root):
+    def __init__(self, root, run=None):
         self.root = root
+        self.run = run or root / 'state'   # the supervisor's directory (release.py)
         self.directory = root / 'state/receiver/pairing-window'
         self.status_file = self.directory / 'status.json'
         self.confirm_file = self.directory / 'confirm.json'
@@ -56,14 +62,26 @@ class PairingWindow:
             status = read_json(self.status_file)
             if self.process.poll() is None or status.get('phase') == 'paired':
                 return status
+            # The search came to its end without an iPhone (review 2026-12-27). Until 1.8.4 the screen went back to the
+            # list of iPhones then, three minutes on, without a word.
+            if status.get('phase') == 'nothing' and 0 <= time.time() - status.get('at', 0) < NOTHING_SECONDS:
+                return status
         return {'phase': 'closed'}
+
+    def end_carplay(self, seconds=None):
+        """The receiver ends CarPlay and invites nobody for `seconds` (None: until it is asked for)."""
+        if not release.end(self.run, lambda: bool(self.presence().get('active')), seconds):
+            raise ValueError('暂时无法断开 CarPlay，请稍后再试。')
 
     def start(self):
         with self.lock:
-            if read_json(self.root / 'state/receiver/phone-presence.json').get('active'):
+            if self.presence().get('active'):
                 raise ValueError('CarPlay 正在使用中，请先断开再添加 iPhone。')
             if self.process and self.process.poll() is None:
                 return
+            # Nobody is invited while the box looks round for a new iPhone: calling one takes the same radio, five
+            # seconds for each that does not answer.
+            release.ask(self.run, WINDOW_LIMIT_SECONDS)
             self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
             self.confirm_file.unlink(missing_ok=True)
             self.pick_file.unlink(missing_ok=True)
@@ -71,6 +89,13 @@ class PairingWindow:
             self.process = subprocess.Popen(['python3', str(self.root / 'pair-phone.py'), '--root', str(self.root),
                                              '--incoming', '--timeout', '180'],
                                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            threading.Thread(target=self.ended, args=(self.process,), name='pairing-window', daemon=True).start()
+
+    def ended(self, process):
+        """The window has closed: the iPhones may be invited again, the one just added first (its grant)."""
+        process.wait()
+        if process is self.process:
+            release.over(self.run)
 
     def confirm(self, request_id, accepted):
         with self.lock:
@@ -101,15 +126,24 @@ class PairingWindow:
             return {}
 
     def use(self, phone):
-        """Give one already-paired phone the next bounded invitation, e.g. on a new hotspot."""
+        """Give one already-paired phone the next bounded invitation, e.g. on a new hotspot. Another one in use hands
+        over: its CarPlay ends, and while the grant holds the receiver neither invites it nor lets it back in."""
         with self.lock:
-            if self.presence().get('active'):
-                raise ValueError('CarPlay 正在使用中，请先断开再接入此 iPhone。')
             if not PHONE.fullmatch(phone) or phone not in self.devices():
                 raise ValueError('此 iPhone 尚未配对，请先添加。')
-            save_json(self.root / 'state/receiver/pairing-request.json', {
-                'phone': phone, 'boot': get_platform().boot_id(),
-                'expires': time.monotonic() + GRANT_SECONDS})
+            active = self.presence().get('active')
+            if active == phone:
+                return
+            grant = self.root / 'state/receiver/pairing-request.json'
+            save_json(grant, {'phone': phone, 'boot': get_platform().boot_id(),
+                              'expires': time.monotonic() + GRANT_SECONDS})
+            if active:
+                try:
+                    self.end_carplay(GRANT_SECONDS)
+                except ValueError:
+                    grant.unlink(missing_ok=True)
+                    raise
+                release.over(self.run)
 
     def joining(self):
         """The phone the box is inviting right now (a 接入 CarPlay, or a pairing that just finished), while its
@@ -126,8 +160,9 @@ class PairingWindow:
         with self.lock:
             if not PHONE.fullmatch(phone) or phone not in self.devices():
                 raise ValueError('此 iPhone 已不在列表中。')
-            if self.presence().get('active') == phone:
-                raise ValueError('此 iPhone 正在使用 CarPlay，请先断开再删除。')
+            in_use = self.presence().get('active') == phone
+            if in_use:
+                self.end_carplay(GRANT_SECONDS)
             import asyncio
             asyncio.run(asyncio.wait_for(remove_device(self.root, phone), 5))
             state_path = self.root / 'state/receiver/phone-presence.json'
@@ -140,10 +175,16 @@ class PairingWindow:
                     state.pop('last_phone')
                 if phone in state.get('paired', []):
                     state['paired'].remove(phone)
+                state.get('names', {}).pop(phone, None)
                 save_json(state_path, state)
+                # The flushed copy still knew it, and gave it back as the last one used (phone-presence.load_state): the
+                # next start called an iPhone that was gone. It is written again from the state.
+                state_path.with_name('phone-presence.known.json').unlink(missing_ok=True)
             grant = self.root / 'state/receiver/pairing-request.json'
             if read_json(grant).get('phone') == phone:
                 grant.unlink(missing_ok=True)
+            if in_use:
+                release.over(self.run)
             os.sync()
 
     def reset_all(self):
@@ -158,6 +199,7 @@ class PairingWindow:
                 fcntl.flock(lock, fcntl.LOCK_EX)
                 # Keep only the boot marker, so the reset does not grant another boot-time invitation.
                 save_json(state_path, {key: value for key, value in read_json(state_path).items() if key == 'boot'})
+                state_path.with_name('phone-presence.known.json').unlink(missing_ok=True)
             (self.root / 'state/receiver/pairing-request.json').unlink(missing_ok=True)
             os.sync()
 
@@ -169,6 +211,8 @@ class PairingWindow:
             except subprocess.TimeoutExpired:
                 self.process.kill()
                 self.process.wait(timeout=2)
+        if read_json(self.status_file).get('phase') == 'nothing':   # said and seen
+            save_json(self.status_file, {'phase': 'closed'})
 
 
 async def remove_device(root, phone):
@@ -215,6 +259,22 @@ def is_phone(props):
     return value is not None and (value.value >> 8) & 0x1f == 2
 
 
+def nearby(objects, adapter_path):
+    """The iPhones to choose from, by name: [{address, name}], with added=True for one the box still has paired. Such a
+    one is listed when it answers the search (BlueZ keeps RSSI only for those), and it answers only while its Bluetooth
+    page is open: somebody wants to add it, because the iPhone has forgotten the box. Until 1.8.4 it was left out, and
+    the search went on for ever beside it (review 2026-12-27)."""
+    found = []
+    for path, interfaces in objects.items():
+        d = interfaces.get('org.bluez.Device1')
+        if not d or not path.startswith(adapter_path + '/dev_') or not is_phone(d) or 'Name' not in d:
+            continue
+        added = bool(d['Paired'].value)
+        if not added or 'RSSI' in d:
+            found.append({'address': d['Address'].value.upper(), 'name': d['Alias'].value, **({'added': True} if added else {})})
+    return sorted(found, key=lambda item: item['name'])
+
+
 async def run_incoming(root, timeout):
     """One bounded pairing window.
 
@@ -248,6 +308,7 @@ async def run_incoming(root, timeout):
     attempt_generation = 0
     opened = time.monotonic()
     deadline = opened + min(timeout, 180)
+    again, again_until = None, 0.0   # an iPhone the box had still paired, dropped to be paired anew
 
     def busy():
         return bool(read_json(root / 'state/receiver/phone-presence.json').get('active'))
@@ -395,22 +456,30 @@ async def run_incoming(root, timeout):
                     return
             elif selected is None:
                 objects = await object_manager.call_get_managed_objects()
-                found = sorted(({'address': d['Address'].value.upper(), 'name': d['Alias'].value}
-                                for path, interfaces in objects.items()
-                                for d in [interfaces.get('org.bluez.Device1')]
-                                if d and path.startswith(adapter_path + '/dev_') and is_phone(d)
-                                and not d['Paired'].value and 'Name' in d), key=lambda item: item['name'])
-                pick = read_json(pick_file).get('address')
+                found = nearby(objects, adapter_path)
+                pick = read_json(pick_file).get('address') or again
                 pick_file.unlink(missing_ok=True)
-                if pick and not busy() and pick in {item['address'] for item in found}:
-                    selected, error = f"{adapter_path}/dev_{pick.replace(':', '_')}", ''
+                chosen = next((item for item in found if item['address'] == pick), None)
+                if chosen and not busy() and chosen.get('added'):
+                    # Its owner told the iPhone to forget the box; the box's half of the pairing is of no use any more
+                    # and kept the two from pairing. BlueZ finds it again on its next look round.
                     deadline = attempt_deadline(deadline, time.monotonic(), opened)
-                    save_json(status_file, {'phase':'pairing', 'name':next(i['name'] for i in found if i['address'] == pick)})
+                    again, again_until, error = pick, time.monotonic() + AGAIN_SECONDS, ''
+                    save_json(status_file, {'phase':'pairing', 'name':chosen['name']})
+                    await adapter.call_remove_device(f"{adapter_path}/dev_{pick.replace(':', '_')}")
+                elif chosen and not busy():
+                    selected, error, again = f"{adapter_path}/dev_{pick.replace(':', '_')}", '', None
+                    deadline = attempt_deadline(deadline, time.monotonic(), opened)
+                    save_json(status_file, {'phase':'pairing', 'name':chosen['name']})
                     pairing = asyncio.ensure_future(pair(selected))
-                else:
-                    save_json(status_file, {'phase':'waiting', 'found':found, 'error':error})
+                elif again is None or time.monotonic() >= again_until:
+                    if again:
+                        again, error = None, '此 iPhone 已不在附近，请让它停留在「设置 → 蓝牙」。'
+                    save_json(status_file, {'phase':'waiting', 'found':found, 'error':error,
+                                            'waited':round(time.monotonic() - opened)})
             await asyncio.sleep(1)
-        save_json(status_file, {'phase':'closed'})
+        # Stopped on the page, or nobody came.
+        save_json(status_file, {'phase':'closed'} if stopped.is_set() else {'phase':'nothing', 'at':int(time.time())})
     finally:
         if pairing and not pairing.done():
             pairing.cancel()

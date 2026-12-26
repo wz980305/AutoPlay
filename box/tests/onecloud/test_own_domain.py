@@ -156,10 +156,13 @@ class MaintainerTests(unittest.TestCase):
         self.assertIn("--dns dns_duckdns", self.calls())
         self.assertIn("token in environment", self.calls())
         self.assertNotIn(TOKEN, self.calls(), "the token stays off acme.sh's command line")
-        self.assertIn("下次开机时启用", own_domain.message(self.state, self.name))
-        boxnet.ensure_keystore(self.state)   # the next start
+        # The receiver still shows the browser a certificate of its own: this one is not left for the next start (2026-12-27).
+        self.assertTrue(boxnet.serves_unfit(self.state))
+        self.assertIn("新证书在关闭 CarPlay 画面后启用", own_domain.message(self.state, self.name))
+        self.assertTrue(boxnet.ensure_keystore(self.state))
         self.assertTrue(own_domain.serving(self.state))
-        self.assertNotIn("下次开机", own_domain.message(self.state, self.name))
+        self.assertFalse(boxnet.serves_unfit(self.state))
+        self.assertNotIn("启用", own_domain.message(self.state, self.name))
 
     def test_dnspod_issues_through_the_dns_dp_hook_with_credentials_in_the_environment(self):
         config = {"domain": "car.example.com", "provider": "dnspod", "id": "123456", "token": DNSPOD_TOKEN}
@@ -274,6 +277,7 @@ class MaintainerTests(unittest.TestCase):
         said = []
         worker = self.maintainer(said=said)
         worker.check_certificate()
+        boxnet.ensure_keystore(self.state)
         old = (self.state / "tls" / "own" / "fullchain.pem").read_bytes()
         make_certificate(self.fake, self.name, days=64)   # what acme.sh has by now
         said.clear()
@@ -282,7 +286,38 @@ class MaintainerTests(unittest.TestCase):
             self.assertNotIn("--force", self.calls())
         self.assertIn("installed until", said[-1])
         self.assertNotEqual((self.state / "tls" / "own" / "fullchain.pem").read_bytes(), old)
+        # The one served is good for weeks: nothing is interrupted for the new one.
+        self.assertFalse(boxnet.serves_unfit(self.state))
         self.assertIn("下次开机时启用", own_domain.message(self.state, self.name))
+
+    def test_a_new_certificate_is_used_at_once_when_the_one_served_has_run_out(self):
+        make_certificate(self.fake, self.name, days=3)
+        self.maintainer().check_certificate()
+        boxnet.ensure_keystore(self.state)
+        self.assertFalse(boxnet.serves_unfit(self.state), "there is no other yet")
+        make_certificate(self.fake, self.name)
+        with self.later(2.5):
+            self.maintainer().check_certificate()
+        self.assertFalse(own_domain.serving(self.state))
+        self.assertTrue(boxnet.serves_unfit(self.state), "three days left")
+
+    def test_a_token_duckdns_refuses_is_told_from_no_network(self):
+        said = []
+        for answer, record, shown in ((False, "refused", True), (OSError("no route"), "failed", False)):
+            worker = self.maintainer(said=said)
+            worker.check_certificate = lambda: 3600
+            with patch.object(own_domain, "update_record", side_effect=[answer]):
+                self.stopped.clear()
+                thread = threading.Thread(target=worker.run, daemon=True)
+                thread.start()
+                for _ in range(100):
+                    if own_domain.read_status(self.state).get("record") == record:
+                        break
+                    time.sleep(.02)
+                self.stopped.set(); thread.join(5)
+            self.assertEqual(own_domain.read_status(self.state)["record"], record)
+            self.assertIn(record, said[-1])
+            self.assertEqual("DuckDNS 未接受子域名或 Token" in own_domain.message(self.state, self.name), shown)
 
     def test_a_certificate_for_another_name_is_refused(self):
         make_certificate(self.fake, "someone-else.duckdns.org")
@@ -342,6 +377,17 @@ class MaintainerTests(unittest.TestCase):
         self.assertEqual(own_domain.failure_reason(OSError("x")), "network")
         self.assertEqual(own_domain.failure_reason(RuntimeError("x")), "acme")
         self.assertEqual(own_domain.failure_reason(RuntimeError("x"), log), "curl6", "a log this run wrote names the curl code")
+        # 2026-12-27: a wrong token, and a box set up for the sixth time in a week, are told apart from "no internet":
+        # trying again every hour helps against neither, and nothing of the log is quoted.
+        for line, reason, said in (
+                ("[Sun Dec 27 04:00:00 UTC 2026] Error adding TXT record to domain: _acme-challenge.mycar.duckdns.org",
+                 "credentials", "DNS 服务商未接受域名或 Token。请在 OpenWrt 后台核对"),
+                ('Error creating new order. {"type": "urn:ietf:params:acme:error:rateLimited", "detail": "too many certificates"}',
+                 "limit", "此域名近期申请的证书过多。请过几天再看")):
+            log.write_text(line + "\n")
+            self.assertEqual(own_domain.failure_reason(RuntimeError("x"), log), reason)
+            own_domain.write_status(self.state, name=self.name, phase="retry", reason=reason)
+            self.assertIn(said, own_domain.message(self.state, self.name))
         self.assertIn("curl 错误 6", own_domain.reason_text("curl6"))
 
     def test_acme_runs_with_a_bounded_curl_in_front_of_its_own(self):

@@ -29,16 +29,14 @@ class ProcessByteStream(
     @Volatile private var ended = false
     private var remainder = ByteArray(0)
     private var remainderOffset = 0
+    private val errors = Thread({ drainErrors() }, "$label-stderr").apply { isDaemon = true }
 
     init {
         Thread({ pump() }, "$label-reader").apply {
             isDaemon = true
             start()
         }
-        Thread({ drainErrors() }, "$label-stderr").apply {
-            isDaemon = true
-            start()
-        }
+        errors.start()
     }
 
     private fun pump() {
@@ -127,6 +125,8 @@ class ProcessByteStream(
         } finally {
             ended = true
             inbound.offer(ByteArray(0))
+            // Its last line says why it ended ("bt-bridge: reason=..."): whoever closes this may ask for it next.
+            try { errors.join(500) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
             runCatching { input.close() }
         }
     }

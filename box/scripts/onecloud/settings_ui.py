@@ -553,31 +553,38 @@ def device_name(name, address, twins):
     return f'<span class=main><b>{escape(name)}</b>{line}</span>'
 
 
-def phone_rows(devices, active, last, nonce, idle, joining=None):
-    """Bluetooth-style "My devices": a row per iPhone with its state; one that is not in use unfolds to connect it or
-    remove it. The one in use is a plain row: nothing can be done to it until it disconnects. joining: the phone the
-    box is inviting - its row says so, with a spinner (1.6.0, Apple: status beside what it describes)."""
+def phone_rows(devices, active, last, nonce, joining=None):
+    """Bluetooth-style "My devices": a row per iPhone with its state, which unfolds to what can be done with it: connect
+    it (the one in use hands over), disconnect the one in use, remove it. joining: the phone the box is inviting - its
+    row says so, with a spinner (1.6.0, Apple: status beside what it describes).
+
+    Until 1.8.4 the one in use was a plain row, since nothing could be done to it "until it disconnects", and while it
+    was in use no other could be connected; nothing anywhere disconnected it (review 2026-12-27)."""
     if not devices:
         return f'<div class="cell empty">{tile("gray", "phone")}<span class=main><b>尚未添加 iPhone</b></span></div>'
     twins = same_names(devices.values())
     html = ""
     for phone, name in devices.items():
-        if phone == active:
-            html += (f'<div class="cell on">{tile("green", "phone")}{device_name(name, phone, twins)}'
-                     '<span class=value>正在使用</span></div>')
-            continue
-        if phone == joining:
+        if phone == joining and phone != active:
             html += (f'<div class=cell aria-busy=true>{tile("gray", "phone")}{device_name(name, phone, twins)}'
                      '<span class="value busy"><span class=spin></span>正在接入…</span></div>')
             continue
-        summary = (f'<summary class=cell>{tile("gray", "phone")}{device_name(name, phone, twins)}'
-                   f'<span class=value>{"上次使用" if phone == last else "未连接"}</span><span class=chev></span></summary>')
+        used = phone == active
+        summary = (f'<summary class="cell{" on" if used else ""}">{tile("green" if used else "gray", "phone")}'
+                   f'{device_name(name, phone, twins)}<span class=value>'
+                   f'{"正在使用" if used else "上次使用" if phone == last else "未连接"}</span><span class=chev></span></summary>')
         form = f'<form method=post action=/pair>{hidden(nonce, phone=phone)}'
-        actions = form + '<button class="cell action" name=action value=use>接入 CarPlay</button></form>' if idle else ''
+        actions = form + ('<button class="cell action" name=action value=end>断开 CarPlay</button></form>' if used else
+                          '<button class="cell action" name=action value=use>接入 CarPlay</button></form>')
         # No confirm() here: the question is the next screen (settings_page.confirm_screen).
         actions += form + '<button class="cell destructive" name=action value=remove>删除此 iPhone…</button></form>'
         html += f'<details>{summary}<div class=inner>{actions}</div></details>'
     return html
+
+
+# How long the search shows nothing but itself before it says what the iPhone has to do for it.
+SEARCH_ALONE = 12
+STAY = "请在要添加的 iPhone 上打开「设置 → 蓝牙」，并停留在该页面。"
 
 
 def pairing_panel(pair, nonce):
@@ -590,6 +597,10 @@ def pairing_panel(pair, nonce):
     way the rest of this page acts (「配对」, the word the iPhone's own request uses; 取消 is the bar's button), no
     yes/no pair (一致 / 不一致), no numbered steps. And, the owner's rule for this page: no line that tells how to
     do the task or how long it takes - only the rows (the steps live in the install guide).
+
+    2026-12-27: a search that comes to nothing is no longer silent. It ran beside an iPhone whose Bluetooth page was not
+    open for three minutes and then went away without a word; now it says after SEARCH_ALONE seconds what it is waiting
+    for, and at its end that it found nobody, with the button to begin again. Nobody who finds their iPhone sees a line.
     """
     phase = pair.get("phase", "closed")
     if phase == "confirm":
@@ -602,17 +613,23 @@ def pairing_panel(pair, nonce):
                 + '</form>', True)
     if phase == "waiting":
         twins = same_names(f["name"] for f in pair.get("found", []))
+        # One the box still has paired, whose iPhone has forgotten it: chosen like the others, it is paired anew.
         found = "".join(
             f'<form method=post action=/pair>{hidden(nonce, phone=f["address"])}'
             f'<button class=cell name=action value=pick>{tile("gray", "phone")}{device_name(f["name"], f["address"], twins)}'
-            '<span class=chev></span></button></form>'
+            f'{"<span class=value>重新配对</span>" if f.get("added") else ""}<span class=chev></span></button></form>'
             for f in pair.get("found", []))
         # Still looking once some are listed: the indicator stays beside the group's title (2026-12-13; it went with
         # the first phone found, and the list looked finished while the search went on).
         listed = bool(found)
         found = found or '<div class="cell empty" aria-busy=true><span class=spin></span><span class=main><b>正在寻找附近的 iPhone…</b></span></div>'
         error = banner(pair["error"], "bad") if pair.get("error") else ""
-        return f'{error}{group("附近的 iPhone", found, busy=listed)}', True
+        foot = STAY if not listed and not error and pair.get("waited", 0) >= SEARCH_ALONE else ""
+        return f'{error}{group("附近的 iPhone", found, foot, busy=listed)}', True
+    if phase == "nothing":
+        return (group("附近的 iPhone", '<div class="cell empty"><span class=main><b>没有找到 iPhone</b></span></div>', STAY)
+                + f'<form method=post action=/pair>{hidden(nonce)}'
+                + group("", '<button class="cell action" name=action value=start>重新搜索</button>') + '</form>', False)
     if phase == "pairing":
         return (group("", f'<div class=cell aria-busy=true><span class=spin></span><span class=main><b>正在连接「{escape(pair.get("name", ""))}」</b>'
                       '</span></div>'), True)

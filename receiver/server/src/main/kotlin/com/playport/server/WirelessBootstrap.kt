@@ -37,6 +37,12 @@ class WirelessBootstrap(private val server: CarPlayServer) : Closeable {
         }
     }
 
+    /** The iPhone this invitation is for, once it is on its way. */
+    @Volatile private var phone: String? = null
+    /** The bridge's one word for why it ended (bridge_reasons.py). */
+    @Volatile private var reason: String? = null
+    @Volatile private var accepted = false
+
     private fun run() {
         var failed = false
         try {
@@ -59,7 +65,7 @@ class WirelessBootstrap(private val server: CarPlayServer) : Closeable {
                 return
             }
             val deviceAddress = server.wirelessPhone()?.takeIf { it.isNotBlank() }
-                ?: if (System.getenv("CARPLAY_PRESENCE_HELPER") == null) BluetoothBridge.findPairedIphone(bridgePath) else null
+                ?: if (server.asksPresence) null else BluetoothBridge.findPairedIphone(bridgePath)
             if (deviceAddress == null) {
                 log.warn("wireless bootstrap skipped: no paired iPhone found; pass --bt-address AA:BB:CC:DD:EE:FF")
                 return
@@ -68,13 +74,17 @@ class WirelessBootstrap(private val server: CarPlayServer) : Closeable {
             // Closed meanwhile, e.g. an iPhone was plugged into the USB port: no invitation, and no log
             // line that reads like one (run-receiver.py marks "invitation sent" on it).
             if (stopped) return
+            phone = deviceAddress
+            server.invitationSent(deviceAddress)
             log.info("wireless bootstrap: iPhone={} hostBt={} wifi={} ch={}", deviceAddress, hostBluetoothMac, wifi.ssid, wifi.channel)
 
             val times = StepTimes(listOf("Bluetooth", "identification", "sign-in"))
             val stream = synchronized(this) {
                 if (stopped) return
-                BluetoothBridge.open(bridgePath, deviceAddress) { if ("RFCOMM connected" in it) times.done("Bluetooth") }
-                    .also { bridgeProcess = it }
+                BluetoothBridge.open(bridgePath, deviceAddress) { line ->
+                    if ("RFCOMM connected" in line) times.done("Bluetooth")
+                    BluetoothBridge.reason(line)?.let { reason = it }
+                }.also { bridgeProcess = it }
             }
             val channel = Iap2Session.openWireless(stream, traceContext = "wireless-rfcomm", onTrace = { log.debug(it) })
             log.info("wireless iAP2 CSM channel opened over RFCOMM")
@@ -112,6 +122,7 @@ class WirelessBootstrap(private val server: CarPlayServer) : Closeable {
                 onReady = {
                     times.done("sign-in")
                     log.info("wireless bootstrap accepted by the iPhone; waiting for the Wi-Fi handoff ({})", times)
+                    accepted = true
                     server.handoffAccepted()
                 },
                 onProgress = { log.debug("wireless $it") },
@@ -134,7 +145,9 @@ class WirelessBootstrap(private val server: CarPlayServer) : Closeable {
                 failed = true
             }
         } finally {
-            close()
+            val cancelled = stopped
+            close()   // the bridge's last line, its reason, has been read when this returns
+            phone?.let { if (!cancelled && !accepted) server.invitationFailed(it, reason) }
         }
         if (failed) server.bootstrapFailed(this)
     }
@@ -157,6 +170,10 @@ object BluetoothBridge {
     fun resolvePath(configured: Path?): Path? = configured?.takeIf { Files.isExecutable(it) }
 
     private val log = LoggerFactory.getLogger("bt-bridge")
+    private val REASON = Regex("bt-bridge: reason=([a-z-]+)")
+
+    /** The word in the bridge's own last line, `bt-bridge: reason=<word>` (bridge_reasons.py), or null. */
+    fun reason(line: String): String? = REASON.find(line)?.groupValues?.get(1)
 
     fun localAddress(bridgePath: Path): String? = runCatching {
         val process = ProcessBuilder(bridgePath.toString(), "--print-address").start()

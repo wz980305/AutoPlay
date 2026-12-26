@@ -62,6 +62,8 @@ data class ClientMessage(
     val mark: Long? = null,
     /** "location": a fix from the car browser (CarLocation), sent only while the page's switch is on. */
     val location: LocationMessage? = null,
+    /** "invite": somebody looks at this page and there is no CarPlay on it; true when they tapped for it (CallRound). */
+    val tapped: Boolean = false,
 )
 
 /** POST /api/location: the switch, and - only when the owner picks one - the datum of the browser's coordinates
@@ -86,10 +88,13 @@ data class DisplayRequest(
     val reason: String = "",
     /** The window as wide as it is on the screen, in mm (2026-12-15): CarPlay is told this width (DisplayState.physicalWidthMm). */
     val realWidthMm: Int? = null,
+    /** Which page asks (the id it connects with), so that a second one cannot take the picture's shape ([WebHub.watchedElsewhere]). */
+    val page: String = "",
 )
 
-/** What became of a display request: an error, or applied now, or kept until the session ends ([DisplayRequest.defer]). */
-data class DisplayOutcome(val error: String? = null, val deferred: Boolean = false)
+/** What became of a display request: an error, or applied now, or kept until the session ends ([DisplayRequest.defer]),
+ *  or left alone because the picture belongs to another page. */
+data class DisplayOutcome(val error: String? = null, val deferred: Boolean = false, val left: Boolean = false)
 
 @Serializable
 data class ServerMessage(
@@ -106,6 +111,8 @@ data class ServerMessage(
     /** "duck": the music's gain the iPhone asks for (1.0 = as sent) and the ramp to it, from duckAudio/unduckAudio. */
     val level: Double? = null,
     val ms: Long? = null,
+    /** "box" and "hello": what the box knows about the wait for an iPhone, and about itself. */
+    val box: BoxNote? = null,
 )
 
 internal class WsClient(
@@ -133,6 +140,8 @@ internal class WsClient(
     val since: Long = System.nanoTime()
     /** The page instance (a random id the page picks when it loads), so a reconnect replaces its old link at once. */
     @Volatile var page: String = ""
+    /** The page runs on a phone: it looks on, the picture's shape is not its to choose. */
+    @Volatile var phone = false
     @Volatile var session: kotlinx.coroutines.CoroutineScope? = null
     /** Silent for 3 s: the browser froze the page (a Tesla away from its browser). Its sound is held back and the
      *  picture waits for a keyframe (LagGate) until it answers again; the link itself is kept (SILENT_VIEWER_MS). */
@@ -172,8 +181,23 @@ class WebHub(
     /** Pages connected to watch (the supervisor releases CarPlay when there are none for a while). */
     val viewerCount: Int get() = clients.size
 
+    /**
+     * Whether the picture belongs to another page than [page] (review 2026-12-27). Every page fits CarPlay to its own
+     * window by itself. A phone on the box's Wi-Fi that opened the CarPlay page, for which the box's own page has a
+     * button, so took the picture's shape away from the car, which did not ask for it back before its window changed or
+     * the page was loaded again. Now the shape is the first page's that is not on a phone, for as long as it is there.
+     */
+    fun watchedElsewhere(page: String): Boolean {
+        val mine = clients.firstOrNull { it.page == page }
+        val now = System.nanoTime()
+        return clients.any { it.page != page && !it.phone && !it.paused(now) && (mine == null || mine.phone || it.id < mine.id) }
+    }
+
     /** Applies a display change; returns null on success or an error message. */
     @Volatile var onApplyDisplay: ((DisplayRequest) -> DisplayOutcome)? = null
+
+    /** A page without CarPlay that somebody looks at asks for an iPhone ("invite"); true when they tapped for it. */
+    @Volatile var onInvite: ((Boolean) -> Unit)? = null
 
     /** A fix from a page ("location"); CarLocation decides what to do with it. */
     @Volatile var onLocation: ((LocationMessage) -> Unit)? = null
@@ -183,8 +207,22 @@ class WebHub(
     @Volatile var carLocationState: () -> Pair<Boolean, String> = { false to "wgs84" }
 
     @Volatile private var sessionActive = false
+    /** CarPlay is up, as the pages were told. */
+    val live: Boolean get() = sessionActive
 
     @Volatile private var phoneName: String? = null
+
+    @Volatile private var boxNote = BoxNote()
+
+    /** What the box knows about the wait ([BoxNote]): each page hears of it when it changes and when it connects. */
+    @Synchronized fun setBoxNote(note: BoxNote) {
+        if (note == boxNote) return
+        boxNote = note
+        broadcastJson(ServerMessage(type = "box", sessionActive = sessionActive, viewers = clients.size, box = note))
+    }
+
+    /** The receiver is about to stop, for an upgrade or a new start: the page says so instead of 「检查盒子电源」. */
+    fun goodbye() = broadcastJson(ServerMessage(type = "bye", viewers = clients.size, box = boxNote))
 
     fun setVideoCodec(type: Int, codec: VideoCodec) {
         codecsByStream[type] = codec
@@ -365,7 +403,8 @@ class WebHub(
                     )
                     return@post
                 }
-                call.respondText(if (outcome.deferred) """{"ok":true,"deferred":true}""" else """{"ok":true}""",
+                call.respondText(if (outcome.deferred) """{"ok":true,"deferred":true}"""
+                    else if (outcome.left) """{"ok":true,"left":true}""" else """{"ok":true}""",
                     io.ktor.http.ContentType.Application.Json)
             }
             post("/api/location") {
@@ -410,6 +449,7 @@ class WebHub(
                 val upgradeMs = (upgradedAt - (call.attributes.getOrNull(wsReceived) ?: upgradedAt)) / 1_000_000
                 val client = WsClient(Channel(capacity = SEND_QUEUE_CAPACITY))
                 client.page = call.request.queryParameters["page"]?.take(32)?.filter { it.isLetterOrDigit() } ?: ""
+                client.phone = call.request.queryParameters["phone"] == "1"
                 client.session = this
                 // The same page connecting again (it came back from a freeze): its old link goes at once, not after
                 // SILENT_VIEWER_MS, so the two never share the stream.
@@ -419,7 +459,8 @@ class WebHub(
                 }
                 clients.add(client)
                 val from = "${call.request.origin.remoteHost}:${call.request.origin.remotePort}"
-                log.info("viewer connected client={} from={} page={} viewers={}", client.id, from, client.page, clients.size)
+                log.info("viewer connected client={} from={} page={}{} viewers={}", client.id, from, client.page,
+                    if (client.phone) " (on a phone)" else "", clients.size)
                 log.info("viewer upgraded client={} epochMs={} upgradeMs={}", client.id, System.currentTimeMillis(), upgradeMs)
                 var ending = "page closed"
                 val wsSession = this
@@ -470,6 +511,7 @@ class WebHub(
                                     height = display.height,
                                     viewers = clients.size,
                                     message = phoneName,
+                                    box = boxNote,
                                 ),
                             ),
                         ),
@@ -515,6 +557,8 @@ class WebHub(
                             client.offer(Frame.Text("""{"type":"pong"}"""))
                         } else if (message.type == "location") {
                             message.location?.let { onLocation?.invoke(it) }
+                        } else if (message.type == "invite") {
+                            if (!sessionActive) onInvite?.invoke(message.tapped)
                         } else {
                             if (message.type == "touch") client.touchDown = message.contacts.any { it.down }
                             inputHandler?.invoke(message)

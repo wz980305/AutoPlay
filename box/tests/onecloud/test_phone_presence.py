@@ -44,6 +44,21 @@ class PresenceTests(unittest.TestCase):
         self.assertEqual(presence.invite_phone({'last_phone': 'B'}, {'A', 'B'}), 'B')
         self.assertEqual(presence.invite_phone({'last_phone': 'C'}, {'A'}), 'A')   # C was removed
 
+    def test_the_receiver_is_told_who_is_paired_and_what_they_are_called(self):
+        state = {}
+        self.assertEqual(presence.paired_cached(state, 100.0, lambda: {'B': 'Ben', 'A': 'Anna'}), {'A', 'B'})
+        self.assertEqual((state['paired'], state['names'], state['paired_at']), (['A', 'B'], {'B': 'Ben', 'A': 'Anna'}, 100.0))
+        # The stamp alone rewrote the state file every two seconds while a page waited; now once a minute.
+        before = dict(state)
+        presence.paired_cached(state, 159.0, lambda: {'B': 'Ben', 'A': 'Anna'})
+        self.assertEqual(state, before)
+        presence.paired_cached(state, 160.0, lambda: {'B': 'Ben', 'A': 'Anna'})
+        self.assertEqual(state['paired_at'], 160.0)
+        presence.paired_cached(state, 161.0, lambda: {'A': 'Anna'})
+        self.assertEqual((state['paired'], state['names'], state['paired_at']), (['A'], {'A': 'Anna'}, 161.0))
+        presence.paired_cached(state, 5.0, lambda: {'A': 'Anna'})   # another start: the clock began again
+        self.assertEqual(state['paired_at'], 5.0)
+
     def test_new_network_epoch_invites_the_last_phone_again(self):
         state = {}
         self.assertTrue(presence.grant_boot(state, presence.boot_key('boot-one', 'e1')))
