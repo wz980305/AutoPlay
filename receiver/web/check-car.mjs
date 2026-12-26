@@ -315,12 +315,14 @@ assert.equal(isNight('day',at(23,0),true),false);assert.equal(isNight('night',at
   assert.equal(boxPageUrl('100.96.0.1',18080,true,'panel',null,85),'http://100.96.0.1:18080/?night=1&from=panel&size=85');
   assert.equal(boxPageUrl('100.96.0.1',18080,true,'page',null,115),'http://100.96.0.1:18080/?night=1&from=page&size=115');
   assert.equal(boxPageUrl('100.96.0.1',18080,true,'page',null,75),'http://100.96.0.1:18080/?night=1&from=page');
+  assert.equal(boxPageUrl('100.96.0.1',18080,true,'panel',null,100,'en'),'http://100.96.0.1:18080/?night=1&from=panel&size=100&lang=en');
   assert.equal(panelFromHash('#settings=connection'),'connection');assert.equal(panelFromHash('#settings=display'),'display');
   for(const other of ['','#','#settings','#settings=','#settings=connection&x','#settings=advanced','#net'])assert.equal(panelFromHash(other),null,other);
   // The panel's day colours are the box page's light set, value for value (a box test compares the two files), and
   // main.ts sets the theme from the same answer the links carry.
   const {readFileSync}=await import('node:fs');
   const css=readFileSync(new URL('./src/style.css',import.meta.url),'utf8'),main=readFileSync(new URL('./src/main.ts',import.meta.url),'utf8');
+  assert.match(main,/boxPageUrl\([^;]*, language\);/,'the box page comes in this page\'s language');
   assert.match(css,/:root\[data-theme=light\] dialog, :root\[data-theme=light\] #overlay \{[^}]*--bg:#F2F2F7;[^}]*--cell:#FFF;[^}]*--label:#000;/);
   assert.match(css,/:root\[data-theme=light\] dialog, :root\[data-theme=light\] #overlay \{/,'the panel, its sheets and the waiting screen');
   assert.doesNotMatch(css,/:root\[data-theme=light\] (?!dialog|#overlay)/,'nothing else changes: the picture, its surround and the notices over it stay dark');

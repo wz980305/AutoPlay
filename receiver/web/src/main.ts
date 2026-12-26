@@ -148,7 +148,7 @@ const nightNow = () => isNight(parseNightMode(nightSelect.value), new Date(), da
 const boxLinks: [HTMLAnchorElement, BoxLinkFrom][] = boxPort ? [[el<HTMLAnchorElement>('box-link'), 'page'], [el<HTMLAnchorElement>('box-link-panel'), 'panel']] : [];
 const aimBoxLinks = () => {
   const turn = nextTurn(parseNightMode(nightSelect.value), new Date(), sunOn);
-  for (const [link, from] of boxLinks) link.href = boxPageUrl(location.hostname, boxPort, nightNow(), from, turn, display?.uiScale ?? null);
+  for (const [link, from] of boxLinks) link.href = boxPageUrl(location.hostname, boxPort, nightNow(), from, turn, display?.uiScale ?? null, language);
 };
 for (const [link] of boxLinks) { link.addEventListener('click', aimBoxLinks); link.hidden = false; }
 /** Day or night for this page's own screens (1.5.0) - the waiting screen, the settings panel and its option sheets:

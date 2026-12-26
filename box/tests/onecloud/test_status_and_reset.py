@@ -228,6 +228,40 @@ class PageBannerTests(unittest.TestCase):
         self.assertIn("「小李的 iPhone」已不再与此盒子配对", html)
         self.assertIn("再点「添加 iPhone」", html)
 
+    def test_an_open_page_knows_when_it_no_longer_shows_what_is(self):
+        """Opened while the box started, it said 「正在启动」 for as long as it stayed open (review 2026-12-27)."""
+        import settings_ui as ui
+        def now(html):
+            return re.search(r'<body data-now="(\w{16})">', html)
+        self.status.set("bluetooth", "starting", "powering")
+        opened = self.page.render("")
+        self.assertIn("正在启动</div>", opened)
+        self.assertIn('fetch("/now"+location.search', opened)
+        mark = now(opened).group(1)
+        self.assertEqual(ui.mark(self.page.render("")), mark, "nothing has changed")
+        self.status.set("bluetooth", "on")
+        self.assertNotEqual(ui.mark(self.page.render("")), mark)
+        # The temperature moves all the time: that alone is no reason to load a page again. Being slowed for it is.
+        for thermal, same in ((({"soc": 58}, {}), True), (({"soc": 61}, {}), True), (({"soc": 74}, {"cpufreq-0": "2/9"}), False)):
+            self.page.thermal = lambda: thermal
+            if thermal[0]["soc"] == 58:
+                mark = ui.mark(self.page.render(""))
+            self.assertEqual(ui.mark(self.page.render("")) == mark, same, thermal)
+        # What an action could not do is said once, on the page as it is: no other page for it.
+        self.page.thermal = lambda: ({"soc": 58}, {})
+        self.assertEqual(ui.mark(self.page.render("m=%E9%94%99%E8%AF%AF%EF%BC%9Ax")), mark)
+        # While something runs the page loads itself again anyway, and a screen that asks for typed words never does.
+        self.page.pairing.status = lambda: {"phase": "waiting", "found": []}
+        self.assertIsNone(now(self.page.render("")))
+        self.assertIsNone(now(self.page.render_reset()))
+
+    def test_without_a_name_of_its_own_the_page_says_why_the_car_warns(self):
+        status = dict(self.status.snapshot(), own_name=None, home="http://100.96.0.1:18080/")
+        self.page.status = lambda: status
+        html = self.page.render("")
+        self.assertIn("车机打开 CarPlay 画面时会提示不安全，设置自定义域名后不再提示。", html)
+        self.assertIn('href="http://100.96.0.1/cgi-bin/luci/admin/services/autoplay"', html)
+
     def test_box_node_follows_bluetooth_and_receiver(self):
         self.status.set("bluetooth", "failed", "rfkill")
         self.assertIn("蓝牙未启动</div>", self.page.render(""))
@@ -549,7 +583,7 @@ class PageLayoutTests(unittest.TestCase):
         html = self.page.render("")
         self.assertIn("<nav", html, "the normal page")
         self.assertIn("正在接入…", self.pane(html, "iphone"))
-        self.assertIn("<div class=name>小王的 iPhone</div><div class=state>正在接入</div>", html)
+        self.assertIn("<div class=name translate=no>小王的 iPhone</div><div class=state>正在接入</div>", html)
         self.assertIn("http-equiv=refresh content=3", html)
         self.assertNotIn("<p class=foot>", html)
         grant.write_text(json.dumps({"phone": "02:00:00:00:00:01", "boot": boot, "expires": time.monotonic() - 1}))

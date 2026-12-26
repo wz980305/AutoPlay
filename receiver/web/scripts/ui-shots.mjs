@@ -191,9 +191,13 @@ if (want('waits')) for (const [vp, opts] of [[SHAPES[0], {}], [SHAPES[0], { lang
 // ?night=1 or 0 and from=panel (the bar's button then reads 返回), in a browser whose own preference is the opposite: a
 // picture in the wrong colours shows at once.
 // 'ask-install' went with 1.5.4 (the update is confirmed in place); 'capsule' and 'notices' (1.6.0, 1.6.2) were never
-// photographed until the 2026-11-29 review. A name render_settings_states.py does not write fails the run.
+// photographed until the 2026-11-29 review. A name render_settings_states.py does not write fails the run. en-…: the page
+// in English (2026-12-27); what does not fit its line there is named.
 const BOX = ['fresh', 'live', 'live#net', 'live#more', 'available#update', 'checking#update', 'invited#update', 'live-open', 'invited', 'hot',
-  'bt-failed', 'pair-waiting', 'pair-confirm', 'ask-remove', 'capsule', 'notices', 'reset'];
+  'bt-failed', 'pair-waiting', 'pair-looking', 'pair-nothing', 'pair-again', 'pair-confirm', 'ask-remove', 'ask-add', 'ask-update', 'capsule',
+  'notices', 'notices#net', 'no-domain#net', 'identity', 'upgrading#update', 'reset',
+  'en-live-open', 'en-live#net', 'en-live#more', 'en-available#update', 'en-bt-failed', 'en-bt-failed#net', 'en-pair-looking', 'en-pair-again',
+  'en-ask-add', 'en-capsule', 'en-notices#net', 'en-no-domain#net', 'en-reset'];
 if (want('box')) for (const vp of SHAPES) {
   console.log(`box ${vp.tag} ${vp.w}x${vp.h}@${vp.dsf}`);
   for (const name of BOX) {
@@ -202,15 +206,20 @@ if (want('box')) for (const vp of SHAPES) {
       const ctx = await browser.newContext({ viewport: { width: vp.w, height: vp.h }, deviceScaleFactor: vp.dsf, locale: 'zh-CN', colorScheme: night ? 'light' : 'dark' });
       const page = await ctx.newPage();
       page.on('pageerror', e => console.log('  pageerror:', e.message));
-      const reply = await page.goto(`${box.url}box-${state}.html?night=${night}&from=panel${pane ? `#${pane}` : ''}`); await page.waitForTimeout(300);
+      const english = state.startsWith('en-');
+      const reply = await page.goto(`${box.url}${english ? state : `box-${state}`}.html?night=${night}&from=panel&lang=${english ? 'en' : 'zh'}${pane ? `#${pane}` : ''}`);
+      await page.waitForTimeout(300);
       if (!reply?.ok()) { console.log('  MISSING', name, 'is not a state of render_settings_states.py'); process.exitCode = 1; await ctx.close(); continue; }
       await shot(page, `box-${name.replace('#', '-')}-${night ? 'night' : 'day'}`, vp);
       const seen = await page.evaluate(() => {
         const px = sel => { const e = document.querySelector(sel); return e ? Math.round(parseFloat(getComputedStyle(e).fontSize) * 10) / 10 : null; };
         const rect = sel => { const e = document.querySelector(sel); if (!e) return null; const r = e.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
         return { h1: px('h1'), label: px('.pane.first .cell .main b'), cell: rect('.pane.first .cell'), nav: rect('.nav a'), theme: document.documentElement.dataset.theme, bg: getComputedStyle(document.body).backgroundColor,
-          docW: document.documentElement.scrollWidth, winW: innerWidth, y: scrollY, query: location.search };
+          docW: document.documentElement.scrollWidth, winW: innerWidth, y: scrollY, query: location.search,
+          cut: [...document.querySelectorAll('b, span, div, button, h1, a')].filter(e => e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0
+            && getComputedStyle(e).textOverflow === 'ellipsis').map(e => e.textContent.trim().slice(0, 60)) };
       });
+      if (seen.cut.length) console.log('  CUT', name, JSON.stringify(seen.cut));
       if (seen.docW > seen.winW || seen.theme !== (night ? 'dark' : 'light') || seen.query || (seen.y && state !== 'live-open')) console.log('  WRONG', name, JSON.stringify(seen));
       if (name === 'live' && night) console.log('   ', JSON.stringify(seen));
       await ctx.close();

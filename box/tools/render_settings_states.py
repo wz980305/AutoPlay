@@ -3,8 +3,11 @@
     python3 box/tools/render_settings_states.py <output dir>
 
 Writes box-<state>.html for: fresh (no identity, no iPhone yet), live (two phones, one in use), live-open (a phone's
-row unfolded), pair-waiting, pair-confirm (passkey), bt-failed, ask-remove (the confirmation screen), checking (a
-check from the button running in place), invited (a phone being invited, 「正在接入…」 in its row), hot (slowed for heat), available (an update to install) and reset (the factory-reset page). Since 1.5.0 the
+row unfolded), pair-waiting, pair-looking (nobody found yet, after 12 s), pair-nothing (nobody found at all), pair-again (one
+the box still has paired), pair-confirm (passkey), bt-failed, ask-remove, ask-add and ask-update (the confirmation screens),
+checking (a check from the button running in place), invited (a phone being invited, 「正在接入…」 in its row), hot (slowed for
+heat), available (an update to install), upgrading, identity (files that cannot be used), no-domain, capsule, notices and
+reset (the factory-reset page). Every one is also written in English, as en-<state>.html (settings_en). Since 1.5.0 the
 page has categories: open a file with #net, #update or #more for the other three, and with ?night=1 or ?night=0 for
 the colours the CarPlay page would hand over. receiver/web/scripts/ui-shots.mjs photographs them at the Tesla window
 shapes. No device, D-Bus or network is touched: the page is given fake status and pairing data.
@@ -21,6 +24,7 @@ OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "out/ui-states"
 OUT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(ROOT / "box/scripts/onecloud"))
 from settings_page import SettingsPage           # noqa: E402
+import settings_en                                # noqa: E402
 from status_model import Status                   # noqa: E402
 import own_domain                                 # noqa: E402
 
@@ -115,6 +119,23 @@ states["notices"] = make({"warning": "特斯拉不支持信道 52：请将 AutoP
                          devices=ONE, cert={"bluetooth": ("failed", "hci-busy"), "identity": ("provided", None),
                                             "phone": ("pairing-lost", None), "uplink": ("online", None),
                                             "certificate": ("ok", None, {"not_after": "2027-01-28"})})
+# 2026-12-27: what the two kinds of CarPlay in use are asked before they end it, a search that found nobody (yet), an
+# iPhone the box still has paired, identity files that cannot be used, no name of its own, an upgrade under way.
+IN_USE = dict(devices=PHONES, presence={"active": "02:00:00:00:00:01"}, cert=LIVE)
+READY = {"bluetooth": ("on", None), "identity": ("provided", None)}
+states["ask-add"] = make({}, **IN_USE, query="ask=add")
+states["ask-update"] = make({}, **IN_USE, query="ask=update")
+states["pair-looking"] = make({}, pair={"phase": "waiting", "found": [], "error": "", "waited": 14}, cert=READY)
+states["pair-nothing"] = make({}, pair={"phase": "nothing"}, cert=READY)
+states["pair-again"] = make({}, devices=ONE, pair={"phase": "waiting", "error": "配对已取消或超时：请再点一次 iPhone 的名称。", "found": [
+    {"address": "02:00:00:00:00:01", "name": "小王的 iPhone", "added": True}, {"address": "02:00:00:00:00:03", "name": "iPhone 15 Pro"}]}, cert=READY)
+states["identity"] = make({}, devices=ONE, cert={"bluetooth": ("on", None), "identity": ("unusable", None), "uplink": ("online", None)})
+states["no-domain"] = make({"own_name": None, "entries": ["https://100.96.0.2/"], "name": "autoplay.lan"}, devices=ONE, cert=LIVE)
+(state / "update-status.json").write_text(json.dumps({"phase": "downloading", "message": "正在下载 1.5.1，共 17 MB", "progress": 0.42,
+                                                       "at": int(time.time())}))
+states["upgrading"] = make({}, devices=PHONES, cert=LIVE)
+(state / "update-status.json").unlink()
 for name, html in states.items():
     (OUT / f"box-{name}.html").write_text(html)
+    (OUT / f"en-{name}.html").write_text(settings_en.english(html))
     print(f"wrote {OUT / f'box-{name}.html'} ({len(html)} bytes)")

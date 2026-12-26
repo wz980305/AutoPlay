@@ -24,6 +24,7 @@ import urllib.parse
 import factory_reset
 import own_domain
 from pairing_window import PairingWindow, WINDOW_LIMIT_SECONDS
+import settings_en
 import settings_ui as ui
 import state as state_files
 import tesla_checks
@@ -164,8 +165,19 @@ class SettingsPage:
                 self.send_header("X-Content-Type-Options", "nosniff")
                 for k, v in (extra or {}).items():
                     self.send_header(k, v)
-                self.end_headers()
-                self.wfile.write(data)
+                try:
+                    self.end_headers()
+                    self.wfile.write(data)
+                except (BrokenPipeError, ConnectionResetError):
+                    self.close_connection = True   # nobody reads it any more: not worth a traceback in the journal
+
+            def _page(self, code, html):
+                """One of our pages, in the language it is read in (settings_en)."""
+                query = self.path.partition("?")[2]
+                kept = settings_en.keep(query)
+                if settings_en.language(query, self.headers.get("Cookie"), self.headers.get("Accept-Language")) == "en":
+                    html = settings_en.english(html)
+                return self._send(code, html, extra={"Set-Cookie": kept} if kept else None)
 
             def do_GET(self):
                 host = self.headers.get("Host", "")
@@ -174,7 +186,7 @@ class SettingsPage:
                 if reply:
                     return self._send(reply[0], reply[1], "text/html", reply[2])
                 if not self._allowed():
-                    return self._send(403, page.render_refused())
+                    return self._page(403, page.render_refused())
                 if self.path == "/diag.txt":
                     header = {"event": "download", "wall": round(time.time()), "uptime": round(time.monotonic(), 1),
                               "version": update.bundled_version(Path(__file__).resolve().parent)}
@@ -183,14 +195,17 @@ class SettingsPage:
                 if self.path == "/status.json":
                     return self._send(200, json.dumps(page.status(), ensure_ascii=False), "application/json")
                 if self.path.split("?")[0] == "/reset":
-                    return self._send(200, page.render_reset(self.path.partition("?")[2]))
+                    return self._page(200, page.render_reset(self.path.partition("?")[2]))
+                if self.path.split("?")[0] == "/now":   # an open page asks whether it still shows what is (ui.FOLLOW)
+                    return self._send(200, ui.mark(page.render(self.path.partition("?")[2], self.headers.get("Host", ""))) or "",
+                                      "text/plain; charset=utf-8")
                 if self.path.split("?")[0] != "/":
-                    return self._send(404, page.render_missing())
-                self._send(200, page.render(self.path.partition("?")[2], self.headers.get("Host", "")))
+                    return self._page(404, page.render_missing())
+                self._page(200, page.render(self.path.partition("?")[2], self.headers.get("Host", "")))
 
             def do_POST(self):
                 if not self._allowed():
-                    return self._send(403, page.render_refused())
+                    return self._page(403, page.render_refused())
                 lengths = self.headers.get_all("Content-Length", [])
                 if self.headers.get("Transfer-Encoding") or len(lengths) > 1:
                     return self._send(400, "invalid request framing")
@@ -333,11 +348,13 @@ class SettingsPage:
 
     def reset(self, form):
         """Factory reset (reliability_audit #24): the typed word confirms; the identity needs its own words."""
-        if form.get("confirm", "").strip() != factory_reset.RESET_CONFIRMATION:
+        def typed(field, words):
+            return " ".join(form.get(field, "").split()).casefold() in words
+        if not typed("confirm", (factory_reset.RESET_CONFIRMATION, settings_en.RESET_CONFIRMATION)):
             raise ValueError(f"确认词不正确，请输入「{factory_reset.RESET_CONFIRMATION}」。")
         if self.pairing.presence().get("active"):
             self.pairing.end_carplay(60)   # the words typed are the consent
-        identity = form.get("identity", "").strip() == factory_reset.IDENTITY_CONFIRMATION
+        identity = typed("identity", (factory_reset.IDENTITY_CONFIRMATION, settings_en.IDENTITY_CONFIRMATION))
         self.pairing.stop()
         try:
             self.pairing.reset_all()   # BlueZ forgets the iPhones too (best effort: BlueZ may be down)
@@ -457,7 +474,11 @@ class SettingsPage:
         certificate - a date when there is one, otherwise what is happening, in the row's second line."""
         name = self.status().get("own_name")
         if not name:
-            return ""
+            # Set up in LuCI, and this page never mentioned it until it was: an owner who had passed over it in the
+            # install guide was not told why the car warns of the page (review 2026-12-27).
+            return (f'<a class=cell href="{escape(self.luci("/cgi-bin/luci/admin/services/autoplay"))}">{ui.tile("gray", "globe")}'
+                    '<span class=main><b>尚未设置</b><span>车机打开 CarPlay 画面时会提示不安全，设置自定义域名后不再提示。</span></span>'
+                    '<span class=chev></span></a>')
         line = own_domain.message(self.state, name)
         valid = re.fullmatch(r"证书有效期至 (\d{4}-\d\d-\d\d)", line)
         if valid:
@@ -539,21 +560,23 @@ class SettingsPage:
             f'<a class=cell href="{escape(u)}">{ui.tile("green", "screen")}<span class=main><b>{ui.url(u)}</b></span>'
             '<span class=chev></span></a>' for u in entries))
 
+    def luci(self, path):
+        """A page of LuCI, on the router's own web server (port 80), not on this page's port (a 404 there)."""
+        host = urllib.parse.urlsplit(self.status().get("home", "")).hostname if path.startswith("/") else None
+        return f"http://{host}{path}" if host else path
+
     def admin_url(self):
-        """LuCI's Wi-Fi page, on the router's own web server (port 80), not on this page's port (a 404 there)."""
-        admin = self.admin
-        if admin.startswith("/"):
-            host = urllib.parse.urlsplit(self.status().get("home", "")).hostname
-            admin = f"http://{host}{admin}" if host else admin
-        return admin
+        """LuCI's Wi-Fi page."""
+        return self.luci(self.admin)
 
     def network_block(self):
         status = self.status()
         admin = self.admin_url()
         # No line under the link (1.4.1): AutoPlay follows whatever is changed there by itself.
         return (f'<div class=cell>{ui.tile("blue", "wifi")}<span class=main><b>名称</b></span>'
-                f'<span class=value>{escape(status.get("ssid", "") or "正在开启")}</span></div>'
-                f'<a class=cell href="{escape(admin)}">{ui.tile("gray", "settings")}<span class=main><b>在 OpenWrt 后台设置</b>'
+                + (f'<span class=value translate=no>{escape(status["ssid"])}</span></div>' if status.get("ssid") else
+                   '<span class=value>正在开启</span></div>')
+                + f'<a class=cell href="{escape(admin)}">{ui.tile("gray", "settings")}<span class=main><b>在 OpenWrt 后台设置</b>'
                 '</span><span class=chev></span></a>')
 
     def notices(self):
@@ -652,7 +675,7 @@ class SettingsPage:
         if not active:
             return None   # it has ended meanwhile: there is nothing to ask
         name = self.pairing.devices().get(active, "iPhone")
-        in_use = (f'<div class="cell on">{ui.tile("green", "phone")}<span class=main><b>{escape(name)}</b></span>'
+        in_use = (f'<div class="cell on">{ui.tile("green", "phone")}<span class=main>{ui.own(name)}</span>'
                   '<span class=value>正在使用</span></div>')
         if kind == "add":
             return ("添加 iPhone", "/", ui.group("", in_use, "添加时会断开 CarPlay。")
@@ -683,14 +706,14 @@ class SettingsPage:
             screen = self.confirm_screen(ask, params, nonce)
             if screen:
                 title, back, body = screen
-                return ui.page(title, ui.flow(notice + body), done=("取消", back), capsule=capsule)
+                return ui.page(title, ui.flow(notice + body), done=("取消", back), capsule=capsule, follow=True)
         status = self.status()
         block, connecting, devices, pairing = self.phones_block(nonce, message if placed and at == "phones" else "")
         if pairing:
             # Pairing in progress (1.2.0): the passkey and its buttons are the whole page. In the Tesla's windowed
             # browser (773x601 CSS px) they sat below the Wi-Fi group, off the screen. No categories and no chain
             # here: the panel says itself what is happening. Its title is the task, 取消 in the bar (1.6.0).
-            return ui.page("添加 iPhone", ui.flow(notice + block), connecting, done=ui.pair_cancel(nonce), capsule=capsule)
+            return ui.page("添加 iPhone", ui.flow(notice + block), connecting, done=ui.pair_cancel(nonce), capsule=capsule, follow=True)
         presence = self.pairing.presence()
         phase = self.pairing.status().get("phase", "closed")
         entries = self.entries(status, host)
@@ -710,7 +733,7 @@ class SettingsPage:
         panes = {
             "iphone": self.chain(devices, presence, phase) + block,
             "net": (ui.group("AutoPlay 热点", self.network_block()) + self.entries_block(entries)
-                    + (ui.group("自定义域名", reach) if reach else "")),   # 1.6.0: was 「自己的网址」 (Apple: possessives sparingly)
+                    + ui.group("自定义域名", reach)),   # 1.6.0: was 「自己的网址」 (Apple: possessives sparingly)
             "update": ui.group("程序更新", updates, update_foot),
             "more": ui.group("", advanced),   # no title: the category is 「高级」 already (1.6.0)
         }
@@ -727,7 +750,7 @@ class SettingsPage:
         # The bar's button is this page's way out, as 完成 is the panel's: back to where the visit began on the
         # CarPlay page (settings_ui.page), at the address this browser knows it by.
         return ui.page(TITLE, ui.layout(panes, counts, by_pane), refresh, out=entries[0] if entries else None,
-                       capsule=capsule)
+                       capsule=capsule, follow=True)
 
     def render_reset(self, query=""):
         """The factory-reset page: what goes, two typed confirmations (no JS confirm() to bypass). 1.6.0: names only,
