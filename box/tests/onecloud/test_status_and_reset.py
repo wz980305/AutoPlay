@@ -255,6 +255,22 @@ class PageBannerTests(unittest.TestCase):
         self.assertIsNone(now(self.page.render("")))
         self.assertIsNone(now(self.page.render_reset()))
 
+    def test_the_name_alone_leads_to_carplay(self):
+        """Typed without https, the name led to this page: port 80 of AutoPlay's address is the settings page's."""
+        status = dict(self.status.snapshot(), own_name="car.example.com", entries=["https://car.example.com/", "https://100.96.0.2/"],
+                      certificate={"state": "ok"})
+        self.page.status = lambda: status
+        where = self.page.carplay_page
+        self.assertEqual(where("car.example.com", "/"), "https://car.example.com/")
+        self.assertEqual(where("Car.Example.com", "/"), "https://car.example.com/")
+        for host, path in (("car.example.com:18080", "/"), ("car.example.com", "/?m=x"), ("car.example.com", "/diag.txt"), ("100.96.0.2", "/"),
+                           ("autoplay.lan", "/"), ("", "/"), (None, "/")):
+            self.assertIsNone(where(host, path), (host, path))
+        status["certificate"] = {"state": "issuing"}
+        self.assertIsNone(where("car.example.com", "/"), "no certificate yet: this page says so")
+        status.update(certificate={"state": "ok"}, entries=["https://car.example.com:18443/"])
+        self.assertIsNone(where("car.example.com", "/"), "its port 443 does not lead to the page")
+
     def test_the_diagnostics_have_a_way_out_of_the_car(self):
         """The car's browser has nowhere to put a file: there the row leads to a code for the iPhone beside it."""
         status = dict(self.status.snapshot(), home="http://100.96.0.1:18080/")

@@ -188,6 +188,9 @@ class SettingsPage:
                     return self._send(reply[0], reply[1], "text/html", reply[2])
                 if not self._allowed():
                     return self._page(403, page.render_refused())
+                carplay = page.carplay_page(host, self.path)
+                if carplay:
+                    return self._send(302, "", extra={"Location": carplay})
                 if self.path == "/diag.txt":
                     header = {"event": "download", "wall": round(time.time()), "uptime": round(time.monotonic(), 1),
                               "version": update.bundled_version(Path(__file__).resolve().parent)}
@@ -247,6 +250,18 @@ class SettingsPage:
 
     def home(self):
         return self.status().get("home", "/")
+
+    def carplay_page(self, host, path):
+        """Where a browser goes that was given the own name alone and tried http first: to the CarPlay page, which is what
+        whoever types the name wants (2026-12-27; port 80 of AutoPlay's own address answers the Tesla's checks, and led
+        to this page). Only with a certificate to show there; until then this page says how that is going. Every link to
+        this page names its port, so a bare name was typed."""
+        status = self.status()
+        name = (status.get("own_name") or "").lower()
+        if path != "/" or not name or (host or "").lower().rstrip(".") != name \
+                or (status.get("certificate") or {}).get("state") not in ("ok", "renewing", "expiring_soon"):
+            return None
+        return next((entry for entry in status.get("entries", []) if entry == f"https://{name}/"), None)
 
     # Tesla connectivity checks ------------------------------------------------------------------
 
