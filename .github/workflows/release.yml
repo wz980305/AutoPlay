@@ -99,7 +99,7 @@ jobs:
         run: sh box/scripts/release.sh "${{ steps.version.outputs.version }}" out/release
       # What was just built, started as a box starts it (review 2026-12-22): the supervisor, the receiver, the Bluetooth
       # bridge, the settings page and the rules in the kernel, from the bundle itself. A stand-in for the radio and an
-      # iPhone of the lab's own; twice, the power cut in between.
+      # iPhone of the lab's own; three times, the power cut in between, the last one without identity files at first.
       - name: the built box, from its start to the picture in the car (network namespaces)
         run: |
           for tool in nft ip unshare dbus-daemon openssl; do command -v "$tool" >/dev/null || need=1; done

@@ -73,14 +73,14 @@ class InvitationsTest {
         return Files.move(part, dir.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 
-    private fun start(wireless: Boolean = true) {
+    private fun start(wireless: Boolean = true, lookMs: Long = 100) {
         val config = ServerConfig(identityDir = dir.resolve("identity"), stateDir = dir.resolve("state"), bindAddress = "127.0.0.1",
             airPlayPort = airPlayPort, accessToken = TOKEN, displayWidth = 1184, displayHeight = 920, displayFps = 30, uiScale = 100,
             mdns = "off", wireless = wireless, wifiSsid = "LAB-WIFI", wifiPassphrase = "lab-passphrase", wifiChannel = 149, bluetoothBridge = bluetooth.path)
         receiver = CarPlayServer(config, null, env = mapOf(
             "CARPLAY_PRESENCE_HELPER" to helper.toString(), "CARPLAY_PRESENCE_STATE" to dir.resolve("phone-presence.json").toString(),
             "CARPLAY_STATUS_FILE" to dir.resolve("status.json").toString(), "CARPLAY_RELEASE_FILE" to dir.resolve("release-request.json").toString()),
-            lookMs = 100, callPauseMs = 1_000, isThisBox = { false }).also { open.add(it) }
+            lookMs = lookMs, callPauseMs = 1_000, isThisBox = { false }).also { open.add(it) }
         val http = embeddedServer(Netty, port = 0, host = "127.0.0.1") { receiver.hub.install(this, dir) }.start(false)
         open.add(Closeable { http.stop(0, 500) })
         httpPort = runBlocking { http.engine.resolvedConnectors().first().port }
@@ -210,11 +210,12 @@ class InvitationsTest {
 
     @Test fun aBoxWithoutIdentityFilesSaysSoOnThePage() {
         file("status.json", """{"identity":{"state":"missing"},"bluetooth":{"state":"on"}}""")
-        start(wireless = false)
+        start(wireless = false, lookMs = 60_000)
         val page = page()
+        // In the greeting itself, before the receiver's first look round (the lab, 2026-12-27: a page that was there
+        // sooner said 「等待 iPhone」 until then).
         val hello = page.says("\"hello\"")!!
-        val note = if ("\"lacks\"" in hello) hello else page.says("\"lacks\"")!!
-        assertTrue(note, "\"lacks\":\"identity\"" in note)
+        assertTrue(hello, "\"lacks\":\"identity\"" in hello)
         page.say("""{"type":"invite","tapped":true}""")
         Thread.sleep(500)
         assertEquals("there is nothing to invite with", emptyList<String>(), bluetooth.called)
