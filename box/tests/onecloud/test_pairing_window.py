@@ -158,7 +158,7 @@ class PairingTests(unittest.TestCase):
     def test_what_can_be_done_with_each_iphone(self):
         with patch.object(self.window,'devices',return_value={'02:00:00:00:00:01':'A','02:00:00:00:00:02':'<B>'}):
             page=self.page.render('')
-            self.assertIn('<b>&lt;B&gt;</b></span>',page)
+            self.assertIn('<b translate=no>&lt;B&gt;</b></span>',page)
             self.assertNotIn('蓝牙 …',page)   # 1.5.0: a row is the name; the address only tells two of one name apart
             self.assertEqual(page.count('value=use'),2)
             save_json(self.root/'state/receiver/phone-presence.json',{'active':'02:00:00:00:00:01','last_phone':'02:00:00:00:00:01'})
@@ -166,7 +166,7 @@ class PairingTests(unittest.TestCase):
         # 1.5.0-1.8.4: the iPhone in use was a plain row (nothing could be done to it until it disconnected) and the other
         # one could not be connected meanwhile. Now it can be disconnected and removed, and the other one takes over.
         used,other=page.split('<details>')[1:]
-        self.assertIn('<b>A</b></span><span class=value>正在使用</span>',used)
+        self.assertIn('<b translate=no>A</b></span><span class=value>正在使用</span>',used)
         self.assertIn('value=end>断开 CarPlay',used)
         self.assertNotIn('value=use',used)
         self.assertIn('value=use>接入 CarPlay',other.split('</details>')[0])
@@ -174,12 +174,23 @@ class PairingTests(unittest.TestCase):
         self.assertEqual(page.count('value=remove'),2)
         self.assertNotIn('confirm(',page)   # 1.2.0: the question is a screen of the page (settings_page.confirm_screen)
 
+    def test_a_bluez_too_busy_to_answer_does_not_empty_the_list(self):
+        answers=[{'02:00:00:00:00:01':'A'},TimeoutError(),TimeoutError()]
+        async def paired(root):
+            answer=answers.pop(0)
+            if isinstance(answer,Exception):raise answer
+            return answer
+        with patch('pairing_window.paired_devices',paired),patch('pairing_window.time.monotonic') as clock:
+            clock.return_value=1000.0;self.assertEqual(self.window.devices(),{'02:00:00:00:00:01':'A'})
+            clock.return_value=1059.0;self.assertEqual(self.window.devices(),{'02:00:00:00:00:01':'A'},'it is calling an iPhone')
+            clock.return_value=1061.0;self.assertEqual(self.window.devices(),{},'it is gone')
+
     def test_two_phones_of_one_name_show_the_end_of_their_addresses(self):
         with patch.object(self.window,'devices',return_value={'02:00:00:00:00:01':'iPhone','02:00:00:00:00:02':'iPhone','02:00:00:00:00:03':'C'}):
             page=self.page.render('')
-        self.assertIn('<b>iPhone</b><span>蓝牙 …00:01</span>',page)
-        self.assertIn('<b>iPhone</b><span>蓝牙 …00:02</span>',page)
-        self.assertIn('<b>C</b></span>',page)
+        self.assertIn('<b translate=no>iPhone</b><span>蓝牙 …00:01</span>',page)
+        self.assertIn('<b translate=no>iPhone</b><span>蓝牙 …00:02</span>',page)
+        self.assertIn('<b translate=no>C</b></span>',page)
 
     def test_pick_only_listed_phone_while_idle_and_waiting(self):
         self.window.process=Mock();self.window.process.poll.return_value=None
@@ -195,7 +206,7 @@ class PairingTests(unittest.TestCase):
         self.window.process=Mock();self.window.process.poll.return_value=None
         save_json(self.window.status_file,{'phase':'waiting','found':[{'address':'02:00:00:00:00:02','name':'<i>B</i>'}],'error':'x'})
         page=self.page.render('')
-        self.assertIn('<b>&lt;i&gt;B&lt;/i&gt;</b></span>',page)
+        self.assertIn('<b translate=no>&lt;i&gt;B&lt;/i&gt;</b></span>',page)
         self.assertIn('value=pick',page)
         self.assertIn('http-equiv=refresh',page)
         self.assertNotIn('<i>B</i>',page)

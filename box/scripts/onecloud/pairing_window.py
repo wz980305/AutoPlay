@@ -21,6 +21,7 @@ ATTEMPT_SECONDS = 120
 WINDOW_LIMIT_SECONDS = 600
 # A search that found nobody says so on its screen until it is left or begun again, this long at the most.
 NOTHING_SECONDS = 600
+SEEN_SECONDS = 60   # how long the last list of iPhones stands in for a BlueZ that does not answer
 AGAIN_SECONDS = 25   # s an iPhone whose old pairing was dropped may take to show up again (a new look round takes ~10)
 
 
@@ -54,6 +55,7 @@ class PairingWindow:
         self.confirm_file = self.directory / 'confirm.json'
         self.pick_file = self.directory / 'pick.json'
         self.process = None
+        self.seen = (0.0, {})   # when devices() last had an answer, and what it was
         self.lock = threading.Lock()
         self.nonce = secrets.token_urlsafe(24)
 
@@ -121,9 +123,13 @@ class PairingWindow:
         """Paired, unblocked BlueZ devices as {address: name}; empty when BlueZ is unavailable."""
         import asyncio   # only the settings page and pairing need it; keeps it off the boot path
         try:
-            return asyncio.run(asyncio.wait_for(paired_devices(self.root), 3))
+            self.seen = (time.monotonic(), asyncio.run(asyncio.wait_for(paired_devices(self.root), 3)))
         except Exception:
-            return {}
+            # BlueZ is slow to answer while it calls an iPhone: a page that follows what happens (settings_ui.FOLLOW)
+            # must not say 「尚未添加 iPhone」 for that moment.
+            if time.monotonic() - self.seen[0] > SEEN_SECONDS:
+                self.seen = (0.0, {})
+        return dict(self.seen[1])
 
     def use(self, phone):
         """Give one already-paired phone the next bounded invitation, e.g. on a new hotspot. Another one in use hands
@@ -165,6 +171,7 @@ class PairingWindow:
                 self.end_carplay(GRANT_SECONDS)
             import asyncio
             asyncio.run(asyncio.wait_for(remove_device(self.root, phone), 5))
+            self.seen = (0.0, {})
             state_path = self.root / 'state/receiver/phone-presence.json'
             with state_path.with_suffix('.lock').open('a') as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)

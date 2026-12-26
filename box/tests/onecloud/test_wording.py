@@ -7,6 +7,7 @@ REPO = Path(__file__).resolve().parents[3]
 # receiver/web/check-car.mjs.
 SHOWN = [
     "box/scripts/onecloud/settings_ui.py", "box/scripts/onecloud/settings_page.py", "box/scripts/onecloud/status_model.py",
+    "box/scripts/onecloud/settings_en.py", "box/scripts/onecloud/pairing_window.py",
     "box/scripts/onecloud/update.py", "box/scripts/onecloud/supervisor_openwrt.py", "box/scripts/onecloud/own_domain.py",
     "openwrt/luci-app-autoplay/htdocs/luci-static/resources/view/autoplay.js",
     "openwrt/luci-app-autoplay/po/zh_Hans/autoplay.po",

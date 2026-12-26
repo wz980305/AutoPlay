@@ -16,6 +16,7 @@ Panel and page have the same two sets of colours and show the one CarPlay shows:
 follows its own dark/light setting. The one element of its own is the connection chain (Wi-Fi - box - iPhone). Self-contained: no
 web fonts or external files (the car may be offline).
 """
+import hashlib
 import re
 from html import escape
 
@@ -70,7 +71,7 @@ border-radius:2rem;background:var(--cell);color:var(--label);font-weight:600;tex
    rounded square beside the circles of ‹ and ✕. */
 .done:active{opacity:.5}
 header form{display:contents}
-button.done{border:0;font:inherit;font-weight:inherit;cursor:pointer}
+button.done{border:0;font:inherit;font-weight:600;cursor:pointer}
 .done.icon{width:var(--hit2);min-width:0;padding:0;border-radius:50%}
 .done.icon svg{width:1.45rem;height:1.45rem}
 .done.fwd{grid-column:3;justify-self:end}
@@ -137,6 +138,9 @@ button.cell,a.cell,label.cell,summary.cell{cursor:pointer}
 button.cell:active,a.cell:active,label.cell:active,summary.cell:active{background:var(--press)}
 .cell.action{color:var(--tint);justify-content:center;font-weight:500}
 .cell.destructive{color:var(--red);justify-content:center;font-weight:500}
+/* Pressed and on its way (PRESS): the activity indicator before the button's words, which keep their place. */
+button.busy{color:var(--secondary)!important;pointer-events:none}
+button.cell.busy::before{content:"";width:1.4rem;height:1.4rem;margin-left:-1.4rem;margin-right:calc(-1*var(--s2) + .5rem);transform:translateX(-.5rem);flex:none;background:currentColor;-webkit-mask:@SPOKES@;mask:@SPOKES@;animation:spin .8s steps(8) infinite}
 /* A row that does something rather than open a page (「下载诊断记录」, 2026-12-13): its name in the tint and no
    chevron, which means "a page under this one" (HIG Lists and tables: the disclosure indicator is for drilling in). */
 a.cell.act .main b{color:var(--tint)}
@@ -243,7 +247,7 @@ border-radius:calc(var(--hit2) / 2 - .2rem);background:transparent}
 .nav i{position:absolute;top:50%;left:100%;margin-left:.3rem;transform:translateY(-50%);min-width:1.25rem;height:1.25rem;padding:0 .3rem;border-radius:.625rem;font-size:.75rem;line-height:1.25rem}
 .pane{grid-column:1;grid-row:2} .pane>.group-title:first-child{margin-top:var(--s2)} .pane>.chain:first-child{margin-top:0}
 .flow{padding:var(--s2) var(--s3) var(--s5)}}
-@media (max-width:480px){h1{font-size:1.3rem} .tile{width:1.75rem;height:1.75rem} .tile svg{width:1.1rem;height:1.1rem} details>.inner{margin-left:3.5rem}
+@media (max-width:480px){h1{font-size:1.3rem} :root[lang=en] .nav a{font-size:.82rem;padding-left:0;padding-right:0} :root[lang=en] .nav i{margin-left:.15rem} .tile{width:1.75rem;height:1.75rem} .tile svg{width:1.1rem;height:1.1rem} details>.inner{margin-left:3.5rem}
 .node{padding:0 .15rem} .node .glyph{width:2.6rem;height:2.6rem} .node .glyph svg{width:1.5rem;height:1.5rem} .node .name{font-size:1rem} .node .state{font-size:.85rem;line-height:1.35}
 .link{top:calc(var(--s3) + 1.2rem)} .link.a{left:calc(16.667% + 1.7rem);right:calc(50% + 1.7rem)} .link.b{left:calc(50% + 1.7rem);right:calc(16.667% + 1.7rem)}
 .code{font-size:2.6rem}
@@ -281,12 +285,14 @@ CSS = re.sub(r"\n\s*\n+", "\n", re.sub(r"/\*.*?\*/", "", STYLE.replace("@LIGHT@"
 # by itself, as the CarPlay picture does; without turn= the hour's rule stands.
 # 1.8.2: and size=85, 100 or 115, the 「CarPlay 内容大小」 in use: the page takes the panel's factor (1/1.2, 1, 1.25, as
 # display-fit.ts contentScale), for the whole visit whatever the hour, so the two stay alike at every size.
+# 1.8.5: and lang=zh or en, the language that page is in. The server reads it (settings_en.language) and keeps it in a
+# cookie; here it only leaves the address with the others.
 VISIT = ('(function(){var d=document.documentElement,q=location.search,n=Date.now(),'
          'a=/[?&]night=([01])(?=&|$)/.exec(q),f=/[?&]from=(panel|page)(?=&|$)/.exec(q),u=/[?&]turn=(\\d{9,11})(?=&|$)/.exec(q),'
          'z=/[?&]size=(85|100|115)(?=&|$)/.exec(q),'
          'v=a?a[1]+"|"+(f?f[1]:"")+"|"+n+"|"+(u?u[1]:"")+"|"+(z?z[1]:""):null;'
          'try{if(a){sessionStorage.setItem("autoplay-visit",v);history.replaceState(null,"",location.pathname+'
-         'q.replace(/([?&])(night=[01]|from=(panel|page)|turn=\\d+|size=(85|100|115))(?=&|$)/g,function(m,s){return s==="?"?"?":""})'
+         'q.replace(/([?&])(night=[01]|from=(panel|page)|turn=\\d+|size=(85|100|115)|lang=(zh|en))(?=&|$)/g,function(m,s){return s==="?"?"?":""})'
          '.replace(/^\\?&+/,"?").replace(/&&+/g,"&").replace(/[?&]$/,"")+location.hash)}'
          'v=sessionStorage.getItem("autoplay-visit")}catch(e){}'
          'v=v&&v.split("|");if(!v)return;var k=v[4]==="85"?1/1.2:v[4]==="115"?1.25:0;if(k)d.style.setProperty("--content-scale",String(k));'
@@ -330,6 +336,37 @@ SCRIPT = ('<script>(function(){var out=document.querySelector("a.done.back");'
           # the button, not form.submit(): only a pressed button sends its name=action value=check
           'var b=f.querySelector("button[name=action]");if(b)b.click()}addEventListener("hashchange",auto);auto();'
           'addEventListener("hashchange",mark);mark()})()</script>')
+
+# Every button of the page posts and waits for the page that follows, which ending CarPlay takes some seconds for: the
+# pressed one shows the activity indicator from .3 s on, and a second press sends nothing (2026-12-27).
+PRESS = ('<script>(function(){var sent=0;addEventListener("submit",function(e){if(sent){e.preventDefault();return}sent=1;'
+         'var b=e.submitter||document.activeElement;if(b&&b.classList)setTimeout(function(){if(sent)b.classList.add("busy")},300)});'
+         'addEventListener("pageshow",function(){sent=0;var b=document.querySelector("button.busy");if(b)b.classList.remove("busy")})})()</script>')
+
+# The page follows what happens (2026-12-27): every 5 s, while somebody looks at it, it asks the box whether it still
+# shows what is, and loads itself again when not. Until 1.8.4 it did so only while a pairing, a check or an upgrade ran:
+# opened while the box started, it said 「盒子 正在启动」 for as long as it stayed open, a notice stood there after its cause
+# was gone, and an iPhone that had connected was still 「未连接」. Not under a finger: not with a row unfolded, a word being
+# typed or a capsule up. The answer is a mark of the page (mark()), without the numbers that change by themselves.
+FOLLOW = ('<script>(function(){var b=document.body,now=b.getAttribute("data-now"),at=Date.now();if(!now||!window.fetch)return;'
+          'function still(){return !document.hidden&&!document.querySelector("details[open]")&&!/^(INPUT|TEXTAREA)$/.test((document.activeElement||b).tagName)'
+          '&&!(document.querySelector(".capsule")&&Date.now()-at<7e3)&&!document.querySelector("button.busy")}'
+          # Never in a circle, should the two ever differ for another reason: five times a minute at the most.
+          'function often(){try{var k="autoplay-follow",n=Date.now(),l=(sessionStorage.getItem(k)||"").split(",").filter(function(t){return n-t<6e4});'
+          'if(l.length>=5)return true;l.push(n);sessionStorage.setItem(k,l.join(","))}catch(e){return true}}'
+          'setInterval(function(){if(!still())return;fetch("/now"+location.search,{cache:"no-store"}).then(function(r){return r.ok?r.text():now})'
+          '.then(function(t){if(t&&t!==now&&still()&&!often())location.reload()},function(){})},5e3)})()</script>')
+_MOVING = re.compile(r"\d+ °C|name=nonce value=\"[^\"]*\"|<p class=capsule.*?</p>")
+
+
+def mark(html):
+    """A mark of what a page shows, for FOLLOW: the same as long as nothing on it changes that somebody would read. The
+    box's temperature moves all the time and is left out."""
+    found = re.search(r"<body[^>]*>(.*)</body>", html, re.S)
+    return hashlib.sha256(_MOVING.sub("", _SCRIPTS.sub("", found.group(1))).encode()).hexdigest()[:16] if found else ""
+
+
+_SCRIPTS = re.compile(r"<script>.*?</script>", re.S)
 
 # The chain's glyphs, filled (2026-12-13, 「图标格改用实心字形」): solid shapes, lines as wide as the text's strokes. A
 # hole is an even-odd subpath, never a line in a background colour: a station's circle can be translucent.
@@ -378,13 +415,14 @@ def reload(ms):
             f'function later(){{setTimeout(go,{ms})}}later()}})()</script>')
 
 
-def page(title, body, refresh=False, done=None, out=None, capsule=""):
+def page(title, body, refresh=False, done=None, out=None, capsule="", follow=False):
     """The title bar and what is under it. refresh: True reloads every 3 s, a number every that many seconds;
     done: the bar's leading button - (label, address) for 取消, or HTML (back(), a form's button); out: instead of
     done, the CarPlay page's address - the way out of the box page: the chevron on the leading edge for a visit that
     came from the CarPlay page (to the settings panel when it began there, see SCRIPT), 「CarPlay 画面」 on the
     trailing edge for a browser that came by itself. capsule: capsule()'s HTML; a page that reloads itself then waits
-    until the capsule has gone (6 s), at the address without the message (SCRIPT).
+    until the capsule has gone (6 s), at the address without the message (SCRIPT). follow: a page that shows the box as it
+    is loads itself again when that changes (FOLLOW).
 
     The reload is reload(): it asks the box first and reloads only when the box answers (1.6.4). An upgrade restarts
     the service under the page; a blind reload then landed on the browser's own "cannot reach" page, which never
@@ -404,11 +442,14 @@ def page(title, body, refresh=False, done=None, out=None, capsule=""):
     if out:
         lead = f'<a class="done icon out back" href="{escape(out)}" aria-label="返回">{CHEVRON}</a>'
         trail = f'<a class="done out fwd" href="{escape(out)}">CarPlay 画面</a>'
-    return (f'<!doctype html><html lang=zh-CN><head><meta charset=utf-8>'
+    html = (f'<!doctype html><html lang=zh-CN><head><meta charset=utf-8>'
             f'<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name=color-scheme content="light dark">{meta}'
             f'<title>{escape(title)}</title><script>{VISIT}</script><style>{CSS}</style></head>'
-            f'<body><header><div>{lead}<h1>{escape(title)}</h1>{trail}</div></header>{body}{keep_words(capsule)}{SCRIPT}</body></html>')
+            f'<body><header><div>{lead}<h1>{escape(title)}</h1>{trail}</div></header>{body}{keep_words(capsule)}{SCRIPT}{PRESS}</body></html>')
+    if refresh or not follow:
+        return html
+    return html.replace("<body>", f'<body data-now="{mark(html)}">', 1).replace("</body>", FOLLOW + "</body>", 1)
 
 
 def alerts(banners):
@@ -449,8 +490,9 @@ def chain(hotspot, phone, box=("on", "盒子", "运行中")):
     def node(kind, value):
         state, name, caption = value
         # A name is not broken at its hyphen ("AutoPlay-" / "5G" in a narrow window): between words, or not at all.
+        ours = "" if name in ("盒子", "iPhone", "AutoPlay 热点") else " translate=no"
         return (f'<div class="node {state}"><div class=glyph>{ICONS[kind]}</div>'
-                f'<div class=name>{escape(name).replace("-", chr(0x2011))}</div><div class=state>{escape(caption)}</div></div>')
+                f'<div class=name{ours}>{escape(name).replace("-", chr(0x2011))}</div><div class=state>{escape(caption)}</div></div>')
     return (f'<div class=chain role=img aria-label="{escape(hotspot[1])}：{escape(hotspot[2])}；'
             f'{escape(box[1])}：{escape(box[2])}；{escape(phone[1])}：{escape(phone[2])}">'
             f'{node("hotspot", hotspot)}{node("box", box)}{node("phone", phone)}'
@@ -548,9 +590,14 @@ def same_names(names):
     return {name for name in names if names.count(name) > 1}
 
 
+def own(name):
+    """What an iPhone or a hotspot is called: nobody translates it, neither settings_en nor the browser."""
+    return f'<b translate=no>{escape(name)}</b>'
+
+
 def device_name(name, address, twins):
     line = f'<span>蓝牙 …{escape(address[-5:])}</span>' if name in twins else ''
-    return f'<span class=main><b>{escape(name)}</b>{line}</span>'
+    return f'<span class=main>{own(name)}{line}</span>'
 
 
 def phone_rows(devices, active, last, nonce, joining=None):
@@ -606,7 +653,7 @@ def pairing_panel(pair, nonce):
     if phase == "confirm":
         # The phone, its code under it (the iPhone shows the same digits in its own request), then 配对: all within one
         # Tesla window (773x601 CSS px).
-        return (group("", f'<div class=cell>{tile("gray", "phone")}<span class=main><b>{escape(pair.get("name", ""))}</b></span></div>'
+        return (group("", f'<div class=cell>{tile("gray", "phone")}<span class=main>{own(pair.get("name", ""))}</span></div>'
                           f'<p class=code>{escape(pair.get("passkey", ""))}</p>')
                 + f'<form method=post action=/pair>{hidden(nonce, request_id=pair.get("request_id", ""))}'
                 + group("", '<button class="cell action" name=action value=yes>配对</button>')
