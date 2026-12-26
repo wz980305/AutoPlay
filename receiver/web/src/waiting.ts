@@ -1,7 +1,7 @@
 import { statusHint, type StatusHint } from './status';
 
-/** What the box knows while this page waits for an iPhone (BoxNote, WebHub.kt; review 2026-12-27). A box from before
- *  1.8.5 sends none. */
+/** What the box knows while this page waits for an iPhone (BoxNote, WebHub.kt; review 2026-12-27). An
+ *  older box sends none. */
 export interface BoxNote {
   /** iPhones added to the box; absent: not known yet. */
   phones?: number;
