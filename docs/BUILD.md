@@ -2,7 +2,7 @@
 
 三个可构建的部分：接收端（JVM）、投屏页（web）、OpenWrt 包（apk）。盒子上的 Python（`box/`）不需要构建，但要打进程序包。
 
-> **构建状态：** 0.1.1 用 Temurin 21.0.13 与 Gradle 9.5.0 完成过构建和测试，1.0.0 在车上跑通；1.1.0 到 1.3.0 对接收端 Kotlin 的改动在没有 Gradle 网络的环境里写成，还没有编译——`receiver/docs/UNVERIFIED-KOTLIN.md` 是现行清单，`./gradlew build` 是第一步。
+> 1.3.1 起每个版本都由 GitHub Actions 编译并跑完测试（`.github/workflows/release.yml`），用 Temurin 21、Gradle 9.5.0 和 Node 22。自己编译时照下面的步骤做，得到的是同样的产物。
 
 ## 1. 接收端（`receiver/`）
 
@@ -10,7 +10,7 @@
 
 ```sh
 cd receiver
-./gradlew build                        # 先编译两个模块并跑测试（UNVERIFIED-KOTLIN.md 要求的第一步）
+./gradlew build                        # 编译两个模块并跑测试
 ./gradlew :server:installDist          # 产物：server/build/install/server/{bin,lib}
 ```
 

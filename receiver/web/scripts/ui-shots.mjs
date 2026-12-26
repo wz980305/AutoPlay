@@ -195,9 +195,9 @@ if (want('waits')) for (const [vp, opts] of [[SHAPES[0], {}], [SHAPES[0], { lang
 // in English (2026-12-27); what does not fit its line there is named.
 const BOX = ['fresh', 'live', 'live#net', 'live#more', 'available#update', 'checking#update', 'invited#update', 'live-open', 'invited', 'hot',
   'bt-failed', 'pair-waiting', 'pair-looking', 'pair-nothing', 'pair-again', 'pair-confirm', 'ask-remove', 'ask-add', 'ask-update', 'capsule',
-  'notices', 'notices#net', 'no-domain#net', 'identity', 'upgrading#update', 'reset',
+  'notices', 'notices#net', 'no-domain#net', 'identity', 'upgrading#update', 'diag', 'reset',
   'en-live-open', 'en-live#net', 'en-live#more', 'en-available#update', 'en-bt-failed', 'en-bt-failed#net', 'en-pair-looking', 'en-pair-again',
-  'en-ask-add', 'en-capsule', 'en-notices#net', 'en-no-domain#net', 'en-reset'];
+  'en-ask-add', 'en-capsule', 'en-notices#net', 'en-no-domain#net', 'en-diag', 'en-reset'];
 if (want('box')) for (const vp of SHAPES) {
   console.log(`box ${vp.tag} ${vp.w}x${vp.h}@${vp.dsf}`);
   for (const name of BOX) {

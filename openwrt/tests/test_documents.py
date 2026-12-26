@@ -44,6 +44,20 @@ def links(path):
             yield number, match.group(1) or match.group(2)
 
 
+class TroubleTableTest(unittest.TestCase):
+    def test_the_screens_say_what_the_guide_quotes(self):
+        """The guide's table is found by the words on the screen (review 2026-12-27): they are the page's own."""
+        guide = next((ROOT / "交付资料").glob("AutoPlay-*-安装使用说明.md")).read_text(encoding="utf-8")
+        table = guide.split("## 七、出问题时", 1)[1].split("\n## ", 1)[0]
+        rows = [line.split("|")[1] for line in table.splitlines() if line.startswith("| ")]
+        said = "".join((ROOT / name).read_text(encoding="utf-8") for name in (
+            "receiver/web/src/i18n.ts", "box/scripts/onecloud/settings_page.py", "box/scripts/onecloud/settings_ui.py"))
+        quoted = [text for row in rows for text in re.findall(r"^ 「(.+)」 $", row)]
+        self.assertGreater(len(quoted), 10)
+        for text in quoted:
+            self.assertIn(text.replace("你的 iPhone", "{name}"), said, "no screen says this")
+
+
 class DocumentLinksTest(unittest.TestCase):
     def test_every_link_within_the_repository_leads_somewhere(self):
         broken, seen = [], 0

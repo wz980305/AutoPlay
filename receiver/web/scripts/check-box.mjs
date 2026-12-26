@@ -110,8 +110,15 @@ try {
   check('and an open page in English does not load itself again and again', loads === before, `${loads - before} loads`);
   await page.goto(`${url}?night=0&from=panel&lang=zh`);
   check('and Chinese again', await page.locator('h1').innerText() === 'AutoPlay 设置');
+  // A file is nothing for a car: there the row leads to a code for the iPhone; anywhere else to the file.
+  await page.goto(`${url}?night=1&from=panel&lang=zh#more`);
+  await page.locator('a', { hasText: '下载诊断记录' }).click();
+  check('the diagnostics in the car: a code to scan', await page.locator('svg.qr').count() === 1 && new URL(page.url()).pathname === '/diag');
+  await page.locator('a.done').click();
+  check('and back to where it was', new URL(page.url()).hash === '#more' && await page.locator('#more').isVisible());
   const abroad = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB' }); const phone = await abroad.newPage();
   await phone.goto(url);
+  check('its diagnostics are the file', await phone.locator('a[data-car]').getAttribute('href') === '/diag.txt');
   check('a phone in English that opened it itself', await phone.locator('h1').innerText() === 'AutoPlay settings');
   check('no errors in the page', !errors.length, errors.join('; ').slice(0, 200));
 } finally { await browser.close(); box.stdin.end(); box.kill(); }

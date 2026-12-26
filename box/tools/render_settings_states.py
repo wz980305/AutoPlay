@@ -6,8 +6,8 @@ Writes box-<state>.html for: fresh (no identity, no iPhone yet), live (two phone
 row unfolded), pair-waiting, pair-looking (nobody found yet, after 12 s), pair-nothing (nobody found at all), pair-again (one
 the box still has paired), pair-confirm (passkey), bt-failed, ask-remove, ask-add and ask-update (the confirmation screens),
 checking (a check from the button running in place), invited (a phone being invited, 「正在接入…」 in its row), hot (slowed for
-heat), available (an update to install), upgrading, identity (files that cannot be used), no-domain, capsule, notices and
-reset (the factory-reset page). Every one is also written in English, as en-<state>.html (settings_en). Since 1.5.0 the
+heat), available (an update to install), upgrading, identity (files that cannot be used), no-domain, capsule, notices, diag
+(where 「下载诊断记录」 leads in the car) and reset (the factory-reset page). Every one is also written in English, as en-<state>.html (settings_en). Since 1.5.0 the
 page has categories: open a file with #net, #update or #more for the other three, and with ?night=1 or ?night=0 for
 the colours the CarPlay page would hand over. receiver/web/scripts/ui-shots.mjs photographs them at the Tesla window
 shapes. No device, D-Bus or network is touched: the page is given fake status and pairing data.
@@ -65,6 +65,8 @@ def make(fields, devices=None, presence=None, pair=None, cert=None, query="", up
         with patch.object(own_domain, "message", lambda s, n: "证书有效期至 2027-01-28"):
             if query.startswith("reset"):
                 return page.render_reset(query.partition("?")[2])
+            if query == "diag":
+                return page.render_diag()
             return page.render(query, "car.example.com:18080")
     finally:
         if update_check is not None:
@@ -123,6 +125,7 @@ states["notices"] = make({"warning": "特斯拉不支持信道 52：请将 AutoP
 # iPhone the box still has paired, identity files that cannot be used, no name of its own, an upgrade under way.
 IN_USE = dict(devices=PHONES, presence={"active": "02:00:00:00:00:01"}, cert=LIVE)
 READY = {"bluetooth": ("on", None), "identity": ("provided", None)}
+states["diag"] = make({}, query="diag")
 states["ask-add"] = make({}, **IN_USE, query="ask=add")
 states["ask-update"] = make({}, **IN_USE, query="ask=update")
 states["pair-looking"] = make({}, pair={"phase": "waiting", "found": [], "error": "", "waited": 14}, cert=READY)
