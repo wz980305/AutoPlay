@@ -98,6 +98,8 @@ class DiagLogTests(unittest.TestCase):
                      '1 [carplay-supervisor] INFO playport - a viewer opened the page: inviting the iPhone again',
                      '1 [carplay-supervisor] INFO playport - wireless session dropped; inviting its iPhone once without waiting',
                      '1 [x] INFO playport - car location switched on datum=auto',
+                     '1 [carplay-supervisor] INFO playport - a page waits for CarPlay: inviting the paired iPhones in turn',
+                     "1 [carplay-supervisor] INFO playport - CarPlay ended on the box's page",
                      '1 [x] INFO playport - car location: last 60 s new=58 repeated=2 datum=auto(gcj02)'):
             self.assertEqual(diagnostics.keep([line]), [line])
 

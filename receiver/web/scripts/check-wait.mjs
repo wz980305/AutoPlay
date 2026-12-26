@@ -25,7 +25,7 @@ async function within(ms, test) {
 
 /** A box: its page, its access file and the viewer channel, no more. */
 class Box {
-  token = '0123456789abcdef0123456789abcdef'; port = 0; links = new Set(); heard = []; asked = []; hangs = false; access = true; note = { phones: 1 };
+  token = '0123456789abcdef0123456789abcdef'; port = 0; links = new Set(); heard = []; stats = []; asked = []; hangs = false; access = true; note = { phones: 1 };
   /** The page as another version of AutoPlay would serve it, and whether this version knows the worker. */
   mark = ''; worker = true;
   async on() {
@@ -63,7 +63,7 @@ class Box {
         let length = buffer[1] & 127, at = 2; if (length === 126) { length = buffer.readUInt16BE(2); at = 4; }
         if (buffer.length < at + 4 + length) return;
         const mask = buffer.subarray(at, at + 4), body = Buffer.from(buffer.subarray(at + 4, at + 4 + length)); for (let i = 0; i < body.length; i++) body[i] ^= mask[i % 4];
-        if ((buffer[0] & 15) === 1) { const m = JSON.parse(body); if (m.type === 'invite') this.heard.push(m); } else if ((buffer[0] & 15) === 8) socket.end();
+        if ((buffer[0] & 15) === 1) { const m = JSON.parse(body); if (m.type === 'invite') this.heard.push(m); if (m.type === 'stats' && m.stats.ev) this.stats.push(m.stats); } else if ((buffer[0] & 15) === 8) socket.end();
         buffer = buffer.subarray(at + 4 + length);
       }
     });
@@ -93,13 +93,17 @@ const seconds = ms => ms === null ? 'never' : `${(ms / 1000).toFixed(1)} s`;
   await page.click('#btn-call');
   const s = await shown(page);
   assert.equal(s.call, true, 'the row answers the finger at once'); assert.notEqual(await within(1000, () => box.heard.length === 2), null); assert.deepEqual(box.heard[1], { type: 'invite', tapped: true });
-  // Away and back: asked again. A page that just stands there asks for nobody.
+  // Away and back: asked again. A page that just stands there asks for nobody. The box's log hears how long they waited.
+  box.say({ type: 'box', box: { phones: 1, phone: '小王的 iPhone', why: 'wifi' } }); await sleep(200);
   const look = hidden => page.evaluate(h => { Object.defineProperty(document, 'hidden', { configurable: true, get: () => h }); document.dispatchEvent(new Event('visibilitychange')); }, hidden);
   await look(true); await sleep(300); await look(false);
   assert.notEqual(await within(1500, () => box.heard.length === 3), null, 'shown again');
+  const said = ev => box.stats.findLast(s => s.ev === ev);
+  assert.ok(said(11)?.first === 1 && said(11).kept === 0 && said(11).downMs > 0, `the first link: ${JSON.stringify(said(11))}`);
+  assert.ok(said(19)?.why === 3 && said(19).phones === 1 && said(19).waitMs > 500, `left without CarPlay: ${JSON.stringify(said(19))}`);
   await sleep(2500); assert.equal(box.heard.length, 3);
   // CarPlay is up: nobody is asked for, and the wait is over.
-  box.say({ type: 'session', sessionActive: true }); await sleep(200); await look(true); await look(false); await sleep(400);
+  box.say({ type: 'session', sessionActive: true }); await sleep(200); assert.ok(said(18)?.waitMs > 2000, `after a wait: ${JSON.stringify(said(18))}`); await look(true); await look(false); await sleep(400);
   assert.equal(box.heard.length, 3);
   console.log('an iPhone is asked for when the page opens, comes back or is tapped, and only then');
   // 2. Goodbye: an upgrade is no box to look after.
@@ -129,6 +133,7 @@ const seconds = ms => ms === null ? 'never' : `${(ms / 1000).toFixed(1)} s`;
   await box.on(); const joined = await within(8000, async () => (await shown(page)).state === 'waiting');
   console.log(`no box: our page after ${seconds(opened)}; waiting for the iPhone ${seconds(joined)} after the box is there`);
   assert.notEqual(joined, null); assert.ok(box.heard.length > 0, 'and the iPhone is asked for');
+  assert.notEqual(await within(1000, () => box.stats.some(s => s.ev === 11 && s.first === 1 && s.kept === 1 && s.downMs > 1000)), null, `the log does not say how long: ${JSON.stringify(box.stats)}`);
   // An address where nobody answers at all, as from the car's own mobile network.
   await page.close(); box.hangs = true; page = await ctx.newPage(); const began = Date.now(); await page.goto(url);
   assert.notEqual(await within(6000, async () => /ing$/.test((await shown(page)).state)), null); console.log(`  an address that does not answer: after ${seconds(Date.now() - began)}`);

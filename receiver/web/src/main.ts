@@ -320,7 +320,13 @@ const connection = new Connection(token, {
   onServer(message) { lastHeard = performance.now(); server(message); },
   onBytes(count) { reportBytes += count; hudBytes += count; lastHeard = performance.now(); },
   onState(value) {
-    if (value === 'open' && closedAt) { lifeEvent(11, { downMs: Math.round(performance.now() - closedAt), failures: connection.failures }); closedAt = 0; }
+    // first=1: how long somebody looked at this page before the box was there at all, which only the page knows; kept=1:
+    // the browser opened it from what it had kept (keep.ts), so it works in this car.
+    if (value === 'open' && (closedAt || !everOpen)) {
+      lifeEvent(11, { downMs: Math.round(performance.now() - (everOpen ? closedAt : 0)), failures: connection.failures,
+        ...(everOpen ? {} : { first: 1, kept: navigator.serviceWorker?.controller ? 1 : 0 }) });
+      closedAt = 0; everOpen = true;
+    }
     if (value === 'closed') { if (!closedAt) { closedAt = performance.now(); linkDownAt = closedAt; } if (!wokeAt) wokeAt = closedAt; reset(painted || holding); state = 'reconnecting'; }
     else if (value === 'connecting') { if (state !== 'reconnecting') state = 'connecting'; }
     else { state = 'waiting'; farewell = null; lastHeard = performance.now(); void loadDisplay(); void checkPage(); }
@@ -337,8 +343,17 @@ function invite(tapped = false) {
   if (!waitingSince) waitingSince = performance.now();
   connection.send(tapped ? { type: 'invite', tapped } : { type: 'invite' });
 }
-/** Since when somebody has waited for CarPlay here; for the box's log (ev 18), which never said how long. */
+/** Since when somebody has waited for CarPlay here, for the box's log, which never said how long: ev 18 when it came,
+ *  ev 19 when they left without it. why: what the box had to say last, by its place in WAITED_FOR, 0 for nothing; the
+ *  log takes numbers only. */
 let waitingSince = 0;
+const WAITED_FOR = ['', 'absent', 'refused', 'wifi', 'unpaired', 'identity', 'identity-unusable', 'bluetooth', 'bluetooth-failed', 'ended'];
+function waitOver(ev: 18 | 19) {
+  if (!waitingSince) return;
+  lifeEvent(ev, { waitMs: Math.round(performance.now() - waitingSince), phones: note?.phones ?? -1,
+    why: Math.max(0, WAITED_FOR.indexOf(note?.lacks ?? (note?.ended ? 'ended' : note?.why ?? ''))) });
+  waitingSince = 0;
+}
 el('btn-call').onclick = () => {
   invite(true);
   // The row answers the finger at once; the box says who is being called within its next look.
@@ -418,7 +433,7 @@ function server(message: ServerMessage) {
     endExpectRestart(); reset(forDisplay && (painted || holding), forDisplay); state = forDisplay ? 'renegotiating' : 'waiting';
   }
   else {
-    if (waitingSince) { lifeEvent(18, { waitMs: Math.round(performance.now() - waitingSince) }); waitingSince = 0; }
+    waitOver(18);
     endExpectRestart(); void loadDisplay(); active = true; canvas.inert = false; state = 'starting'; syncNight();
   }
   render();
@@ -642,7 +657,7 @@ try { resized.observe(screen, { box: 'device-pixel-content-box' }); } catch { re
 window.addEventListener('pagehide', () => input.releaseAll());
 document.addEventListener('visibilitychange',()=>{
   pageEvent(document.hidden ? 1 : 2);
-  if (document.hidden) { input.releaseAll(); return; }
+  if (document.hidden) { input.releaseAll(); waitOver(19); return; }
   // The picture at once instead of the phone's next keyframe; without CarPlay, the iPhones are called.
   send({ type:'keyframe' }); fit(); scheduleAuto(); invite();
 });
@@ -690,10 +705,11 @@ window.setInterval(()=>{ if (active) { lag.sent(performance.now()); connection.s
  *  A Tesla also leaves its Wi-Fi out of Park unless "Remain connected in Drive" is on: then the link comes back on
  *  "online". Viewer log: ev 8 frozen (gapMs), 11 link open again (downMs), 12 reloading (newer=1: for a page the box
  *  has replaced, checkPage), 13 back (how: 1 same link,
- *  2 new link, 3 network back), 14 first picture (pictureMs since waking), 17 decoder (see decoderError). */
+ *  2 new link, 3 network back), 14 first picture (pictureMs since waking), 17 decoder (see decoderError), 18 CarPlay
+ *  after a wait and 19 left without it (waitOver). */
 const PROBE_MS = 600, RELOAD_AFTER_MS = 15000;
 let lastTick = performance.now(), lastHeard = performance.now(), revived = 0, hiddenMeanwhile = document.hidden;
-let askedAccessAt = 0, reloading = false, closedAt = 0, lifecycle: Record<string, number> = {}, probing = 0, wokeAt = 0;
+let askedAccessAt = 0, reloading = false, closedAt = 0, everOpen = false, lifecycle: Record<string, number> = {}, probing = 0, wokeAt = 0;
 /** Straight into the viewer log whenever the link is open (also before CarPlay runs), else with the next open. */
 function lifeEvent(ev: number, data: Record<string, number> = {}) {
   lifecycle = { ...lifecycle, ev, ...data };
