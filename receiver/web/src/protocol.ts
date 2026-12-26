@@ -1,4 +1,5 @@
 import type { Fix } from './location';
+import type { BoxNote } from './waiting';
 /** Binary wire framing shared with the server (`Wire.kt`). */
 
 export const WireType = {
@@ -100,7 +101,9 @@ export type ClientMessage =
   | { type: 'stats'; stats: Record<string, number> }
   | { type: 'ping' }
   | { type: 'ack'; mark: number }
-  | { type: 'location'; location: Fix };
+  | { type: 'location'; location: Fix }
+  /** Somebody looks at this page and there is no CarPlay on it; tapped: they asked for it (CallRound.kt). */
+  | { type: 'invite'; tapped?: true };
 
 export interface ServerMessage {
   /** "mark": answered at once with an "ack", so the box knows how far behind this page is (LagGate). */
@@ -117,6 +120,8 @@ export interface ServerMessage {
   height?: number;
   viewers?: number;
   message?: string;
+  /** "box", "hello" and "bye": what the box knows about the wait, and about itself (waiting.ts). */
+  box?: BoxNote;
 }
 
 /** Parses a binary WebSocket payload. Byte payloads are read-only views of the received buffer (no frame copy). */

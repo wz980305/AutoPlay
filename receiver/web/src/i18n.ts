@@ -13,8 +13,34 @@ const messages = {
   playerSettings: ['AutoPlay', 'AutoPlay'], language: ['语言', 'Language'],
   waiting: ['等待 iPhone', 'Waiting for iPhone'],
   connecting: ['正在连接盒子', 'Connecting to box'], reconnecting: ['正在重新连接', 'Reconnecting'],
+  // 2026-12-27: the first minute of every start is the box starting and the car joining its Wi-Fi (status.ts).
+  startingHint: ['盒子正在启动，或车机尚未连上 AutoPlay 热点。', 'The box is starting, or the car isn’t on the AutoPlay hotspot yet.'],
   reconnectingHint: ['无法连接盒子，请检查盒子电源和 AutoPlay 热点。', 'Can’t reach the box. Check its power and the AutoPlay hotspot.'],
-  waited: ['已等待 ', 'Waited '], secondsUnit: [' 秒', ' s'], minutesUnit: [' 分钟', ' min'],
+  waited: ['已等待 ', 'Waited '], minutesUnit: [' 分钟', ' min'],
+  // What the box says about the wait (waiting.ts, 2026-12-27). {name}: the iPhone's.
+  call: ['连接 iPhone', 'Connect iPhone'], addPhone: ['添加 iPhone', 'Add iPhone'],
+  callingHint: ['正在连接「{name}」。', 'Connecting to “{name}”.'],
+  joiningHint: ['「{name}」正在加入 AutoPlay 热点。', '“{name}” is joining the AutoPlay hotspot.'],
+  absentHint: ['没有找到「{name}」，请确认它的蓝牙已打开。', '“{name}” isn’t answering. Check that its Bluetooth is on.'],
+  absentAllHint: ['没有找到已添加的 iPhone，请确认蓝牙已打开。', 'None of the added iPhones is answering. Check that Bluetooth is on.'],
+  refusedHint: ['「{name}」没有接受连接，请解锁后再试。', '“{name}” didn’t accept the connection. Unlock it and try again.'],
+  wifiHint: ['「{name}」没有加入 AutoPlay 热点，请打开它的无线局域网。', '“{name}” didn’t join the AutoPlay hotspot. Turn on its Wi-Fi.'],
+  unpairedHint: ['「{name}」已不再与盒子配对，请重新添加。', '“{name}” is no longer paired with the box. Add it again.'],
+  ended: ['CarPlay 已断开', 'CarPlay is disconnected'],
+  noPhone: ['尚未添加 iPhone', 'No iPhone added yet'],
+  bluetoothHint: ['盒子的蓝牙正在启动。', 'Bluetooth on the box is starting.'],
+  noBluetooth: ['盒子的蓝牙未启动', 'Bluetooth on the box isn’t working'],
+  noBluetoothHint: ['盒子正在重试，也可以重启盒子。', 'The box keeps trying. You can also restart it.'],
+  noIdentity: ['缺少 CarPlay 认证文件', 'CarPlay identity files are missing'],
+  noIdentityHint: ['按「AI 安装说明」放置后将自动开始工作。', 'Add them as the AI install guide describes. The box then starts by itself.'],
+  badIdentity: ['CarPlay 认证文件无法使用', 'The CarPlay identity files can’t be used'],
+  badIdentityHint: ['请按「AI 安装说明」重新放置。', 'Add them again as the AI install guide describes.'],
+  updating: ['正在升级 AutoPlay', 'Updating AutoPlay'], updatingHint: ['升级完成后，CarPlay 会自动恢复。', 'CarPlay comes back when the update is done.'],
+  restarting: ['AutoPlay 正在重新启动', 'AutoPlay is restarting'],
+  updateAvailable: ['有新版本', 'Update available'],
+  hot: ['盒子过热，正在降速，画面可能卡顿，请移至阴凉处', 'The box is hot and running slower, so the picture may stutter. Move it out of the sun'],
+  // Said once in a browser, after its first CarPlay picture: nothing else on the page leads there.
+  tipPanel: ['点 CarPlay 主屏幕上的「AutoPlay」图标，可以打开设置', 'Tap the AutoPlay icon on the CarPlay home screen to open settings'],
   starting: ['正在准备画面', 'Preparing picture'],
   renegotiating: ['正在调整画面', 'Adjusting picture'],
   // No token: the page asks the box for it when it opens (boot.ts, receiver-access.json) and did not get it. Until
@@ -61,7 +87,10 @@ function savedLanguage(): 'zh' | 'en' {
   try { return defaultLanguage(navigator.languages?.[0] ?? navigator.language ?? ''); } catch { return 'zh'; }
 }
 export let language: 'zh' | 'en' = savedLanguage();
-export function t(key: Key): string { return messages[key][language === 'zh' ? 0 : 1]; }
+export function t(key: Key, name?: string): string {
+  const text = messages[key][language === 'zh' ? 0 : 1];
+  return name === undefined ? text : text.replace('{name}', () => name);
+}
 export function setLanguage(value: string): void {
   language = value === 'en' ? 'en' : 'zh';
   try { localStorage.setItem('f50-language', language); } catch { /* Kept for this page only. */ }

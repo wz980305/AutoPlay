@@ -1,4 +1,5 @@
 import { startup } from './startup';
+import { askAccess, keptAccess } from './access';
 startup.mark('bootMs');
 // This tab's entry script as index.html names it (a release build: index-<hash>.js), for main.ts to see whether the
 // box still serves this page (fresh.ts, 1.6.7).
@@ -12,17 +13,15 @@ function start() {
   if (check.allowed) void access().then(() => { startup.mark('accessMs'); return import('./main'); }).then(() => check.appReady()).catch(() => check.appFailed());
 }
 /** The viewer token the box hands to pages on its network, read from the box's own address only: a script any
- *  site could include gave it away (audit 2026-10-13). Without a box (development) the token comes from the URL. */
+ *  site could include gave it away (audit 2026-10-13). Without a box (development) the token comes from the URL.
+ *  A box that does not answer in time - the page itself may have come out of this browser (public/sw.js) - leaves what
+ *  was kept from the last visit. */
 async function access() {
-  try {
-    const response = await fetch('./receiver-access.json', { cache: 'no-store', credentials: 'same-origin' });
-    if (!response.ok) return;
-    // Only the token and the settings port are read. The carMusic/tesla fields of older boxes are constants since the
-    // Tesla-only build (flags.ts); audioRouteNavigation (1.1.0–1.2.0) is gone with the page's sound (1.3.0).
-    const value = await response.json() as { token?: string; settingsPort?: number };
-    if (typeof value.token === 'string' && /^[0-9a-f]{32}$/.test(value.token)) localStorage.setItem('playport-token', value.token);
-    const flags = window as unknown as { playportBoxSettingsPort?: number };
-    if (Number.isInteger(value.settingsPort)) flags.playportBoxSettingsPort = value.settingsPort;
-  } catch { /* No box behind this page, or storage blocked: the page asks for a token as before. */ }
+  const kept = keptAccess(), answered = await askAccess(kept.token ? 600 : 2000);
+  if (!answered) startup.mark('keptAccessMs');
+  const { token, port } = answered ?? kept;
+  const found = window as unknown as { playportToken?: string; playportBoxSettingsPort?: number };
+  if (token) found.playportToken = token;
+  if (port) found.playportBoxSettingsPort = port;
 }
 start();

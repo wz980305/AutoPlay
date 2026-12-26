@@ -506,41 +506,67 @@ console.log('View areas: shapes learned once, switched without reconnecting.');
   // settings port only, and a stale receiver-access.json with the old fields (or 1.1.0-1.2.0's audioRouteNavigation,
   // gone with the page's sound in 1.3.0) changes nothing.
   const flags=await load('flags');
-  assert.deepEqual(Object.keys(flags),['TESLA'],'the sound flags went with audio.ts');assert.equal(flags.TESLA,true);
-  const savedWindow=globalThis.window, savedFetch=globalThis.fetch, savedStorage=globalThis.localStorage;
-  const stored={};globalThis.window={};globalThis.localStorage={setItem(k,v){stored[k]=v;}};
-  const {access}=await load('boot',s=>s.replace(/^import .*?;$/gm,'const startup={mark(){}};').replace('async function access()', 'export async function access()'));
-  globalThis.fetch=async()=>({ok:true,json:async()=>({token:'0123456789abcdef0123456789abcdef',settingsPort:18080,tesla:false,carMusic:false,audioRouteNavigation:'carplay'})});await access();
-  assert.equal(stored['playport-token'],'0123456789abcdef0123456789abcdef');assert.equal(window.playportBoxSettingsPort,18080);
-  assert.deepEqual(Object.keys(window),['playportEntry','playportBoxSettingsPort'],'no runtime car or sound flags any more; the entry script names itself for fresh.ts (1.6.7)');
-  assert.equal(typeof window.playportEntry,'string');
-  globalThis.window=savedWindow;globalThis.fetch=savedFetch;globalThis.localStorage=savedStorage;
+  assert.deepEqual(Object.keys(flags),['TESLA','onPhone'],'the sound flags went with audio.ts');assert.equal(flags.TESLA,true);
+  // 2026-12-27: a phone's page looks on, a car's does not become a phone's by its system.
+  assert.equal(flags.onPhone('Mozilla/5.0 (iPhone; CPU iPhone OS 26_2 like Mac OS X) AppleWebKit/605.1.15 Version/26.2 Mobile/15E148 Safari/604.1'),true);
+  assert.equal(flags.onPhone('Mozilla/5.0 (Linux; Android 16; Pixel 10) AppleWebKit/537.36 Chrome/143.0.0.0 Mobile Safari/537.36'),true);
+  assert.equal(flags.onPhone('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36 Tesla/2026.44.3'),false);
+  assert.equal(flags.onPhone('Mozilla/5.0 (Linux; Android 12; car) AppleWebKit/537.36 Version/4.0 Chrome/109.0.0.0 Safari/537.36'),false);
+  const savedWindow=globalThis.window, savedStorage=globalThis.localStorage;
+  const stored={};globalThis.localStorage={getItem:k=>stored[k]??null,setItem(k,v){stored[k]=String(v);}};
+  const {askAccess,keptAccess}=await load('access');
+  const boot=async()=>{globalThis.window={};
+    const {access}=await load('boot',s=>s.replace(/^import .*?;$/gm,'').replace("startup.mark('bootMs');",'const marks=[];const startup={mark(m){marks.push(m)}};const askAccess=globalThis.askAccessForTest,keptAccess=globalThis.keptAccessForTest;')
+      .replace('async function access()','export async function access()')+`\n// ${Math.random()}`);
+    await access();return globalThis.window;};
+  globalThis.keptAccessForTest=keptAccess;
+  const answer=value=>async()=>({ok:true,json:async()=>value});
+  globalThis.askAccessForTest=ms=>askAccess(ms,answer({token:'0123456789abcdef0123456789abcdef',settingsPort:18080,tesla:false,carMusic:false,audioRouteNavigation:'carplay'}));
+  let given=await boot();
+  assert.equal(stored['playport-token'],'0123456789abcdef0123456789abcdef');
+  assert.deepEqual(given,{playportEntry:given.playportEntry,playportToken:'0123456789abcdef0123456789abcdef',playportBoxSettingsPort:18080},'no runtime car or sound flags any more; the entry script names itself for fresh.ts (1.6.7)');
+  assert.equal(typeof given.playportEntry,'string');
+  // 2026-12-27: a page opened while the box does not answer - it came out of the browser's keeping (public/sw.js) - has
+  // what the last visit left, instead of 「无法连接盒子」 and a button.
+  globalThis.askAccessForTest=ms=>askAccess(ms,async()=>{throw new TypeError('Failed to fetch');});
+  given=await boot();
+  assert.equal(given.playportToken,'0123456789abcdef0123456789abcdef');assert.equal(given.playportBoxSettingsPort,18080);
+  for(const key of Object.keys(stored))delete stored[key];
+  given=await boot();
+  assert.deepEqual(Object.keys(given),['playportEntry'],'a browser that has never met the box: nothing to connect with yet');
+  // The box is not waited for longer than asked, and what is not a token is not one.
+  const began=Date.now();
+  assert.equal(await askAccess(60,(_,{signal})=>new Promise((_,no)=>signal.addEventListener('abort',()=>no(new Error('aborted'))))),null);
+  assert.ok(Date.now()-began<1000);
+  assert.equal(await askAccess(60,answer({token:'<html>',settingsPort:1})),null);
+  assert.equal(await askAccess(60,async()=>({ok:false,json:async()=>({})})),null,'refused: not this box\'s own page');
+  globalThis.window=savedWindow;globalThis.localStorage=savedStorage;
 }
 
 { // The hint follows the state (viewer audit V3): the box is the question while the link is down, the iPhone only
   // while the box answers; the box's own page link hides while the box is unreachable.
-  const {statusHint,SLOW_LINK_S,waitShown}=await load('status');
+  const {statusHint,SLOW_LINK_S,STARTING_S,waitShown}=await load('status');
   // 1.6.0: no line under the title while things go as they should (waiting, starting, a display change): the
   // owner's rule, no explanation and no time estimate; the lines are for a box that does not answer.
   assert.deepEqual(statusHint('waiting',0),{key:null,seconds:null,boxLink:true},'the one good state: the title says it');
   assert.deepEqual(statusHint('starting',0),{key:null,seconds:null,boxLink:true},'iPhone connected: the title says it');
   assert.deepEqual(statusHint('renegotiating',0),{key:null,seconds:null,boxLink:true},'a display change: the title says it');
   { const i18n=readFileSync(new URL('./src/i18n.ts',import.meta.url),'utf8');
-    assert.doesNotMatch(i18n,/waitingHint|startingHint|renegotiatingHint|通常约|usually about/i);
+    assert.doesNotMatch(i18n,/waitingHint|renegotiatingHint|通常约|usually about/i);
     // the time waited follows the hint as a sentence of its own, never 「。 · 已等待」
     const main=readFileSync(new URL('./src/main.ts',import.meta.url),'utf8');
     assert.doesNotMatch(main,/ · \$\{t\('waited'\)\}/);
     assert.match(i18n,/waited: \['已等待 ', 'Waited '\]/); }
   assert.deepEqual(statusHint('connecting',1),{key:null,seconds:null,boxLink:false},'the first seconds of a connect say nothing');
-  // 2026-12-13: the time waited shows from 10 s, in steps of 5 s, then in whole minutes (it went up every second)
-  assert.deepEqual(statusHint('connecting',SLOW_LINK_S+4.7),{key:'reconnectingHint',seconds:null,boxLink:false},'then the box is not answering, no time yet');
-  assert.deepEqual(statusHint('connecting',14.2),{key:'reconnectingHint',seconds:10,boxLink:false},'from 10 s, the time');
-  assert.deepEqual(statusHint('reconnecting',0.5),{key:'reconnectingHint',seconds:null,boxLink:false},'a dropped link names the box at once');
-  assert.equal(statusHint('reconnecting',12.2).seconds,10);assert.equal(statusHint('reconnecting',59.9).seconds,55);
-  assert.deepEqual([9.9,10,24.9,25,60,119,125].map(waitShown),[null,10,20,25,60,60,120],'steps of 5 s, then minutes');
-  { const main=readFileSync(new URL('./src/main.ts',import.meta.url),'utf8'),i18n=readFileSync(new URL('./src/i18n.ts',import.meta.url),'utf8');
-    assert.match(main,/hint\.seconds >= 60 \? `\$\{hint\.seconds \/ 60\}\$\{t\('minutesUnit'\)\}`/);
-    assert.match(i18n,/minutesUnit: \[' 分钟', ' min'\]/); }
+  // 2026-12-27: the first minute of every start is the box starting (some 22 s from the car's power to its first answer)
+  // and the car joining its Wi-Fi after it. A tab the car had kept told the driver to check the box's power from the
+  // third second on, at every start; now that comes when a minute has passed, with the time in whole minutes.
+  for(const state of ['connecting','reconnecting']){
+    assert.deepEqual(statusHint(state,SLOW_LINK_S-.1),{key:null,seconds:null,boxLink:false},'a passing drop says nothing');
+    for(const s of [SLOW_LINK_S,22,STARTING_S-.1])assert.deepEqual(statusHint(state,s),{key:'startingHint',seconds:null,boxLink:false},`${state} ${s}`);
+    assert.deepEqual(statusHint(state,STARTING_S),{key:'reconnectingHint',seconds:60,boxLink:false},'from then on the box is the question');
+  }
+  assert.deepEqual([59.9,60,119,125,3700].map(waitShown),[null,60,60,120,3660]);
   assert.equal(statusHint('access',0).key,'accessHint');
   { // 1.5.0: the text for "no token" names what helps (power, hotspot, reload), not a button the box page no longer has.
     const i18n=readFileSync(new URL('./src/i18n.ts',import.meta.url),'utf8');
@@ -642,6 +668,55 @@ console.log('View areas: shapes learned once, switched without reconnecting.');
   }
 }
 console.log('Compatible display: automatic below Chrome 120, neither low-latency canvas nor hardware preference.');
+{ // The screen without a picture (waiting.ts, 2026-12-27): what the box knows about the wait reaches the car. Until then
+  // it said 「等待 iPhone」 and no more, whatever kept the iPhone away.
+  const status=readFileSync(new URL('./src/status.ts',import.meta.url),'utf8');
+  const {screenFor}=await load('waiting',s=>s.replace(/^import .*?;$/m,()=>status));
+  const i18n=readFileSync(new URL('./src/i18n.ts',import.meta.url),'utf8');
+  const say=(state,seconds,note,farewell)=>{const v=screenFor(state,seconds,note,farewell);
+    for(const key of [v.title,v.hint,v.box])if(key)assert.match(i18n,new RegExp(`\\b${key}: \\[`),`${key} has words`);
+    return v;};
+  const wait=note=>say('waiting',0,note);
+  const row=v=>[v.title,v.hint,v.name,v.busy,v.call,v.box];
+  // An older box says nothing of itself: the screen is as it was, without the new row.
+  assert.deepEqual(row(wait(null)),['waiting',null,null,false,null,'boxLink']);
+  // All is well and nobody has been called: the title says it.
+  assert.deepEqual(row(wait({phones:2})),['waiting',null,null,false,'ready','boxLink']);
+  // Being called, by name; the title stands still while the iPhones have their turns.
+  assert.deepEqual(row(wait({phones:2,step:'calling',phone:'小王的 iPhone'})),['waiting','callingHint','小王的 iPhone',true,'busy','boxLink']);
+  assert.deepEqual(row(wait({phones:2,step:'joining',phone:'B'})),['waiting','joiningHint','B',true,'busy','boxLink']);
+  // It did not come: why, while the box goes on calling and after it has stopped.
+  for(const [why,hint] of [['absent','absentHint'],['refused','refusedHint'],['wifi','wifiHint']]){
+    assert.deepEqual(row(wait({phones:1,step:'calling',phone:'B',why})),['waiting',hint,'B',true,'busy','boxLink']);
+    assert.deepEqual(row(wait({phones:1,phone:'B',why})),['waiting',hint,'B',false,'ready','boxLink']);
+  }
+  assert.deepEqual(row(wait({phones:2,why:'absent'})),['waiting','absentAllHint',null,false,'ready','boxLink'],'none of several');
+  assert.deepEqual(row(wait({phones:1,step:'joining',phone:'B',why:'wifi'})),['waiting','wifiHint','B',true,'busy','boxLink'],'the second yes, its Wi-Fi still off');
+  assert.deepEqual(row(wait({phones:2,phone:'B',why:'unpaired'})),['waiting','unpairedHint','B',false,'ready','addPhone'],'the row leads to what helps');
+  // Nothing to call with, or nobody: the title says so and the row to call is not there.
+  assert.deepEqual(row(wait({phones:0})),['noPhone',null,null,false,null,'addPhone']);
+  assert.deepEqual(row(wait({lacks:'identity',phones:0})),['noIdentity','noIdentityHint',null,false,null,'boxLink'],'what comes first is said first');
+  assert.deepEqual(row(wait({lacks:'identity-unusable'})),['badIdentity','badIdentityHint',null,false,null,'boxLink']);
+  assert.deepEqual(row(wait({lacks:'bluetooth-failed',phones:1})),['noBluetooth','noBluetoothHint',null,false,null,'boxLink']);
+  assert.deepEqual(row(wait({lacks:'bluetooth',phones:1,step:'calling',phone:'B'})),['waiting','bluetoothHint','B',true,'busy','boxLink']);
+  // Ended on the box's page: it stays ended, and the row brings it back.
+  assert.deepEqual(row(wait({phones:1,ended:true})),['ended',null,null,false,'ready','boxLink']);
+  // An upgrade, before and after the box's goodbye; then it is a box that does not answer.
+  assert.deepEqual(row(wait({phones:1,update:'installing'})),['updating','updatingHint',null,true,'busy','boxLink']);
+  assert.deepEqual(row(wait({phones:1,update:'available'})),['waiting',null,null,false,'ready','boxLink'],'a new version is a badge on the row, no line');
+  for(const [why,seconds,title,hint] of [['update',40,'updating','updatingHint'],['update',301,'reconnecting','reconnectingHint'],['restart',20,'restarting',null],['restart',61,'reconnecting','reconnectingHint']]){
+    const v=say('reconnecting',seconds,{phones:1},{why,seconds});assert.deepEqual([v.title,v.hint],[title,hint],`${why} after ${seconds} s`);assert.equal(v.boxReady,false);
+  }
+  // Without a link the rows stand where they will be, dimmed; without a token there is only the way to load it again.
+  assert.deepEqual([say('connecting',5,null).call,say('connecting',5,null).boxReady,say('access',0,null).call],['busy',false,null]);
+  assert.equal(say('starting',0,{phones:1}).busy,true);
+  // The words themselves: a name wherever one belongs, no middle dot, no colon that announces, in both languages.
+  for(const key of ['callingHint','joiningHint','absentHint','refusedHint','wifiHint','unpairedHint'])
+    assert.match(i18n,new RegExp(`${key}: \\['[^']*「\\{name\\}」[^']*', '[^']*“\\{name\\}”[^']*'\\]`));
+  const {t,setLanguage}=await load('i18n',s=>s.replace(/^export function setLanguage[\s\S]*$/m,"export function setLanguage(v){language=v;}"));
+  setLanguage('zh');assert.equal(t('absentHint','小王的 $& iPhone'),'没有找到「小王的 $& iPhone」，请确认它的蓝牙已打开。','a name is a name, whatever is in it');
+}
+
 { // Option menu (1.2.0, picker.ts; a menu from the row since 1.6.0): a car browser draws a native <select> list at
   // the OS size, so the rows open the page's own list; the hidden <select> keeps the value and its change event.
   class Node {
@@ -776,7 +851,7 @@ console.log('Compatible display: automatic below Chrome 120, neither low-latency
   assert.match(css,/#app:has\(> #toast:not\(\[hidden\]\):not\(\.passing\)\) #overlay \{ padding-bottom:/);
   assert.doesNotMatch(css,/#app:has\(> #toast:not\(\[hidden\]\)\) #overlay/);
   // the box page's row on the waiting screen is dimmed in place while the box does not answer, never taken away
-  assert.match(main,/if \(off\) \{ row\.setAttribute\('aria-disabled', 'true'\); row\.tabIndex = -1; \}/);
+  assert.match(main,/if \(view\.boxReady\) \{ row\.removeAttribute\('aria-disabled'\); row\.removeAttribute\('tabindex'\); \} else \{ row\.setAttribute\('aria-disabled', 'true'\); row\.tabIndex = -1; \}/);
   assert.doesNotMatch(main,/el\('box-link'\)\.hidden/);
   assert.match(css,/a\.cell\[aria-disabled=true\] \{ pointer-events:none; color:var\(--secondary\); \}/);
 }

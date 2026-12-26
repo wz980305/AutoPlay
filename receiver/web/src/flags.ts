@@ -12,3 +12,7 @@
  *  without the address bar, 「无边框模式」, went in 1.6.6: it did nothing for driving), the tab frozen in reverse gear or
  *  another app (the revive path in main.ts). */
 export const TESLA = true;
+
+/** Whether a page runs on a phone, by its browser's name (review 2026-12-27): such a page looks on, and the shape of
+ *  CarPlay's picture stays the car's (WebHub.watchedElsewhere). An Android car browser does not call itself Mobile. */
+export function onPhone(userAgent: string): boolean { return /iPhone|iPod|Android.*\bMobile\b/.test(userAgent); }

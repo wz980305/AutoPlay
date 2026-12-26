@@ -119,6 +119,7 @@ jobs:
         run: |
           npm install --no-save --no-audit --no-fund --silent playwright-core@1.63.0
           CHROME=$(command -v google-chrome || command -v chromium) node scripts/check-link.mjs
+          CHROME=$(command -v google-chrome || command -v chromium) node scripts/check-wait.mjs
       - name: keep the build output
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
