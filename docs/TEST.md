@@ -30,13 +30,13 @@ cd box && python3 -m unittest discover -s tests/net             # 需要 root、
 
 ```sh
 cd receiver && ./gradlew :server:installDist :server:testClasses && (cd web && npm run build) && cd ..
-sudo python3 box/tests/lab/box_lab.py                  # 这棵树的文件，约 70 秒
+sudo python3 box/tests/lab/box_lab.py                  # 这棵树的文件，约 2 分钟
 sudo python3 box/tests/lab/box_lab.py BUNDLE.tar       # 构建好的程序包，发布流程对每次构建这样跑
 ```
 
-两个网络命名空间当盒子和车。盒子一侧是盒子自己的程序：守护程序、接收端（启动参数和 AppCDS 档案与盒子相同，Java 按 `openwrt/autoplay-jre` 的模块清单裁剪，缺模块在这里就会失败）、蓝牙桥、找手机的脚本、设置页、内核里的规则、诊断记录。替身有蓝牙芯片和 BlueZ（`board_stand_in.py`）、`uci`、`ubus`、`iw`、`logread` 和一份临时生成的配件身份。车一侧是模拟的 iPhone 和投屏页（`LabDrive.kt`）：接受邀请、连上热点、建立 CarPlay、收到画面、触摸一次、换一次大小。盒子断电再启动一遍。
+两个网络命名空间当盒子和车。盒子一侧是盒子自己的程序：守护程序、接收端（启动参数和 AppCDS 档案与盒子相同，Java 按 `openwrt/autoplay-jre` 的模块清单裁剪，缺模块在这里就会失败）、蓝牙桥、找手机的脚本、设置页、内核里的规则、诊断记录。替身有蓝牙芯片和 BlueZ（`board_stand_in.py`）、`uci`、`ubus`、`iw`、`logread` 和一份临时生成的配件身份。车一侧是模拟的 iPhone 和投屏页（`LabDrive.kt`）：接受邀请、连上热点、建立 CarPlay、收到画面、触摸一次、换一次大小，再在盒子设置页断开 CarPlay，从投屏页请回来（2026-12-27）。盒子断电再启动一遍，第三遍一开始没有认证文件，页面说出来，文件放好以后盒子自己开始工作。
 
-打印一条时间线，全部发生且没有超时的退出码是 0。核对的时间：蓝牙芯片出现后 1.5 秒内上电、10 秒内 CarPlay 就绪，换大小后 6 秒内重新就绪。还核对接收端没有重启过、两次启动用同一张证书、诊断记录里有各步的时刻而没有热点名、密码、令牌和蓝牙地址。
+打印一条时间线，全部发生且没有超时的退出码是 0。核对的时间：蓝牙芯片出现后 1.5 秒内上电、10 秒内 CarPlay 就绪，换大小后 6 秒内重新就绪。还核对断开以后 4 秒内没有再邀请、点「连接 iPhone」后 6 秒内回来、热点还没有起来时 LuCI 读得到原因、接收端没有重启过、三次启动用同一张证书、诊断记录里有各步的时刻而没有热点名、密码、令牌和蓝牙地址。
 
 这不是在 F50、iPhone 或者特斯拉上的测试。真的芯片、手机和 Wi-Fi 要用多久，在这里是假定的数。需要 root、`unshare`、`ip`、`nft`、`dbus-daemon`、`openssl` 和 JDK 21（`jlink`），跑这棵树的文件时还要 `dbus-next`。
 
@@ -91,6 +91,17 @@ CHROME=/path/to/chromium node scripts/check-link.mjs                          # 
 ```
 
 构建出来的页面在真的 Chromium 里对着一台假盒子。盒子断电时原有的连接不再说话，新的连接打不开，网页服务不应答。核对三件事。停在「等待 iPhone」时断电 6 秒，页面约 8 秒后换新连接，CarPlay 出现。显示着 CarPlay 时断电，约 9 秒后压暗画面并提示，再过约 9 秒换成「正在重新连接」和要检查的事，盒子回来后画面回来，页面没有多载入一次。CarPlay 已经结束后连接断开，直接是「正在重新连接」，没有黑屏。
+
+### 等待时的投屏页和盒子设置页（2026-12-27，ADR-30）
+
+```sh
+cd receiver/web && npm run build:offline
+CHROME=/path/to/chromium node scripts/check-wait.mjs                          # 约 1 分钟，投屏页
+CHROME=/path/to/chromium node scripts/check-box.mjs                           # 约 40 秒，盒子设置页，另需 python3
+CHROME=/path/to/chromium node scripts/ui-shots.mjs out/ui-shots waits         # 等待画面的每一句话，中英文、日间夜间
+```
+
+两个检查在发布流程里对每次构建都跑。`check-wait` 对着一台假盒子：打开、切回和点按钮时各请一次 iPhone，停着不动时不请。升级时写正在升级。盒子不在时页面从浏览器里打开，盒子来了自己接上。盒子换了版本时显示的是新的那一页。盒子恢复出厂设置后页面自己取新令牌。记录里有等了多久和为什么。`check-box` 开的是真的 `SettingsPage`：盒子起来、iPhone 连上时开着的页面自己跟着变，温度变了不重新载入，展开着一行时不动，按下的按钮显示活动指示器，连按两次只发一次，语言跟着投屏页的链接并且留到下一次，车机上的「下载诊断记录」给二维码。
 
 五个检查脚本（`check`、`check-car`、`check-browser`、`check-runtime`，0.1.1 起；`check-location`，1.4.0；`check-audio` 随页面音频于 1.3.0 删除）用 `typescript` 即时编译被测模块，在 Node 里模拟 DOM 表面：输入控制器（含 30ms 最短按压、补发抬起、抬起前补发最后位置（1.4.1）、绝不聚焦画布）、向盒子请求的期限（1.4.1，`ask-box.ts`）、车载模式和特斯拉默认值、状态提示（`status.ts`）、页内选项表、浏览器检测、车辆定位（特斯拉浏览器的占位精度与常数时间戳、GCJ-02 与特斯拉自己的换算对照、一次只读一个位置、页面隐藏时不读）。`check-flac.mjs` 随有线代码删除。这三步在 0.1.0 合并时都通过。
 
@@ -190,6 +201,20 @@ sh -n openwrt/autoplay/files/autoplay.init && sh -n box/scripts/build-bundle.sh
 23. 证书的续签（2026-12-25，ADR-29 第 1 到 3 点）：「AutoPlay 设置 → 网络」的「证书」一行写着到期的日子。到期前 30 天以内的第一次行驶，盒子联网几分钟后续签，这个日子随即往后推（现在约 60 天，2027 年 2 月以后约 43 天），新证书从下一次开机起使用。这段时间「网络」里不应出现「证书将于 … 到期」。它只应在续签晚了时出现，90 天的证书是到期前 22.5 天还没有续上。
 
 24. 每一帧的开销（2026-12-25，ADR-29 第 4 点）：车上看不出来，诊断记录里页面每 10 秒的 `touchMs` 和 `decodeMs` 不应比 12 月 20 日的差（那次 `touchMs` 的中位数 99 毫秒，`decodeMs` 1.2 毫秒）。
+
+25. 等待时请每一部 iPhone（2026-12-27，ADR-30 第 1 点）：两部 iPhone 都添加好，只带上次没有用的那一部上车，打开投屏页。页面应先写正在连接上次的那部，约 20 秒后轮到这一部，CarPlay 出来。再让盒子先通电 5 分钟以上，人后上车，打开页面后 CarPlay 应自己出来。诊断记录里有 `a page waits for CarPlay: inviting the paired iPhones in turn`，页面的 `ev=18` 带着 `waitMs`。
+
+26. 等待画面的话（2026-12-27）：分别关掉 iPhone 的蓝牙、关掉它的无线局域网、在 iPhone 上忽略 AutoPlay，看页面写的是不是那一件事，点「连接 iPhone」有没有反应。
+
+27. 断开和换人（2026-12-27，ADR-30 第 3 点）：CarPlay 开着时在「AutoPlay 设置」里点正在使用的那部、再点「断开 CarPlay」，约 2 秒内断开，投屏页写「CarPlay 已断开」，点「连接 iPhone」回来。两部都在车里时点另一部的「接入 CarPlay」，应直接换过去。
+
+28. 开着 CarPlay 升级（2026-12-27）：点「立即升级」，确认后下载，安装时投屏页写「正在升级 AutoPlay」，完成后 CarPlay 自己回来，不用拔盒子的电，也不用动 iPhone 的 Wi-Fi。
+
+29. 盒子还没有起来就打开投屏页（2026-12-27，ADR-30 第 4 点）：先正常打开过一次、停留 15 秒以上。下次上车一通电就打开收藏的地址，应是我们的页面写着盒子正在启动，不是浏览器的错误页，盒子好了自己接上。诊断记录里 `ev=11 first=1` 的 `kept=1` 说明车机浏览器支持这样做，`kept=0` 说明不支持。
+
+30. 车机上的诊断记录（2026-12-27）：在车机的「AutoPlay 设置 → 高级」点「下载诊断记录」，应出现二维码，iPhone 扫了以后在 Safari 里下载。再点一次「下载到此设备」，看车机浏览器有没有反应，把结果记到 `docs/TESLA.md` 第 7 节。
+
+31. 收藏里的图标（2026-12-27）：重新收藏一次投屏页，看车机的收藏里有没有 AutoPlay 的图标。
 
 技术路径 §八的问题：
 
