@@ -4,7 +4,7 @@
 //
 //   npm run build:offline                                   # dist/
 //   python3 ../../box/tools/render_settings_states.py out/box-states
-//   node scripts/ui-shots.mjs out/ui-shots [viewer|box|twins]   # needs playwright-core and a Chromium (CHROME=<path>)
+//   node scripts/ui-shots.mjs out/ui-shots [viewer|waits|box|sizes|twins]   # needs playwright-core and a Chromium (CHROME=<path>)
 //
 // Shapes (docs/TESLA.md): the Tesla browser's window is about 773x601 CSS px at a device scale of about 1.53 (its
 // borderless 1256x706 went with 「无边框模式」 in 1.6.6); a wide 560 px tall case stands in for a keyboard or a taller bar; 1920x1200 at 1.0 is
@@ -66,7 +66,7 @@ async function viewer(vp, opts = {}) {
   const sockets = []; const link = { down: false };
   await page.routeWebSocket(/\/ws/, ws => {
     if (link.down) { ws.close({ code: 1006, reason: 'box away' }); return; }
-    sockets.push(ws); ws.send(JSON.stringify({ type: 'hello', sessionActive: false, deviceName: 'iPhone' }));
+    sockets.push(ws); ws.send(JSON.stringify({ type: 'hello', sessionActive: false, deviceName: 'iPhone', ...(opts.note === null ? {} : { box: opts.note ?? { phones: 1 } }) }));
   });
   await page.goto(`${dist.url}index.html`); await page.waitForTimeout(600);
   return { ctx, page, sockets, link };
@@ -162,6 +162,29 @@ if (want('viewer')) {   // English labels (the longest strings) at the windowed 
   await page.click('[data-settings-page="display"]'); await settle(page); await shot(page, 'viewer-settings-display-en', vp);
   await page.click('#settings-display details > summary'); await page.waitForTimeout(700); await shot(page, 'viewer-settings-display-advanced-en', vp);
   await ctx.close();
+}
+// What the waiting screen says of the box and the iPhones (2026-12-27, waiting.ts), in both languages at the car's window
+// and once by day and on a phone. Nothing under the title may move the rows: their place is measured against the first.
+const WAITS = { ready: { phones: 2 }, calling: { phones: 2, step: 'calling', phone: '小王的 iPhone' }, joining: { phones: 2, step: 'joining', phone: '小王的 iPhone' },
+  absent: { phones: 1, phone: '小王的 iPhone', why: 'absent' }, 'absent-all': { phones: 2, why: 'absent' }, refused: { phones: 1, phone: '小王的 iPhone', why: 'refused' },
+  wifi: { phones: 1, step: 'calling', phone: '一部名字特别长的 iPhone 15 Pro Max', why: 'wifi' }, unpaired: { phones: 1, phone: '小王的 iPhone', why: 'unpaired' },
+  ended: { phones: 1, ended: true }, update: { phones: 1, update: 'available' }, updating: { phones: 1, update: 'installing' },
+  'no-phone': { phones: 0 }, 'no-identity': { phones: 0, lacks: 'identity' }, 'bad-identity': { lacks: 'identity-unusable' },
+  'no-bluetooth': { phones: 1, lacks: 'bluetooth-failed' }, 'old-box': null };
+if (want('waits')) for (const [vp, opts] of [[SHAPES[0], {}], [SHAPES[0], { lang: 'en', tag: '-en' }], [SHAPES[0], { night: 'day', tag: '-day', only: ['calling', 'absent', 'update'] }], [SHAPES[3], { only: ['wifi', 'no-identity'] }]]) {
+  let rows = null;
+  for (const [name, note] of Object.entries(WAITS)) {
+    if (opts.only && !opts.only.includes(name)) continue;
+    const { ctx, page } = await viewer(vp, { ...opts, note });
+    await shot(page, `waits-${name}${opts.tag ?? ''}`, vp);
+    const seen = await page.evaluate(() => { const box = document.getElementById('box-link').getBoundingClientRect(), hint = document.getElementById('connection-hint'), range = document.createRange();
+      range.selectNodeContents(hint); const words = range.getBoundingClientRect();
+      return { row: Math.round(box.top), lines: hint.textContent ? Math.round(words.height / parseFloat(getComputedStyle(hint).lineHeight)) : 0, call: !document.getElementById('btn-call').hidden,
+        docW: document.documentElement.scrollWidth, winW: innerWidth, docH: document.getElementById('overlay').scrollHeight, winH: innerHeight }; });
+    if (seen.call) rows ??= seen.row;
+    if (seen.docW > seen.winW || seen.docH > seen.winH || seen.lines > (vp.tag === 'phone' ? 3 : 2) || (seen.call && vp.tag !== 'phone' && Math.abs(seen.row - rows) > 1)) { console.log('  WRONG', name, JSON.stringify(seen)); process.exitCode = 1; }
+    await ctx.close();
+  }
 }
 // The box page (1.5.0: the panel's twin). A name is a state of render_settings_states.py, with #net, #update or #more
 // for a category other than the first. Each is opened as the CarPlay page's settings panel links to it, with

@@ -2,15 +2,16 @@
  *  assert it: `key` is the i18n string to show (null for none), `seconds` the elapsed time to append, when any. */
 export type StatusHint = { key: string | null; seconds: number | null; boxLink: boolean };
 
-/** Elapsed seconds without a link before the hint names the box as the problem (a normal connect takes well under 1 s). */
+/** Elapsed seconds without a link before the screen says why (a normal connect takes well under 1 s). */
 export const SLOW_LINK_S = 3;
-/** The time waited, as the hint shows it (2026-12-13): none for the first 10 s, then in steps of 5 s, then whole
- *  minutes. It went up every second, a number moving at the edge of the driver's view (CarPlay: as little to watch as
- *  possible). null: say no time. */
-export const SHOW_WAIT_S = 10;
+/** From then on the box is the question (review 2026-12-27). Before that the likeliest reason by far is that everything
+ *  is just starting: the box takes some 22 s from the car's power to its first answer, and the car joins its Wi-Fi after
+ *  that. A tab the car had kept said 「请检查盒子电源和 AutoPlay 热点」 from the third second of every start. */
+export const STARTING_S = 60;
+/** The time waited, as the hint shows it: whole minutes, once the hint names the box (null before that). It went up every
+ *  second until 2026-12-13, a number moving at the edge of the driver's view. */
 export function waitShown(seconds: number): number | null {
-  if (!(seconds >= SHOW_WAIT_S)) return null;
-  return seconds < 60 ? Math.floor(seconds / 5) * 5 : Math.floor(seconds / 60) * 60;
+  return seconds >= STARTING_S ? Math.floor(seconds / 60) * 60 : null;
 }
 
 export function statusHint(state: string, linkDownSeconds: number): StatusHint {
@@ -21,13 +22,13 @@ export function statusHint(state: string, linkDownSeconds: number): StatusHint {
     case 'waiting': return { key: null, seconds: null, boxLink: true };
     case 'starting': return { key: null, seconds: null, boxLink: true };
     case 'renegotiating': return { key: null, seconds: null, boxLink: true };   // 1.6.0: no time estimate under the title
+    // No link, never up yet or dropped: the first seconds say nothing, the first minute what is probably going on, and
+    // then it is the box that does not answer. Its own page is no help meanwhile.
     case 'connecting':
-      // The first seconds of a connect say nothing; past them it is the box that is not answering.
-      return linkDownSeconds < SLOW_LINK_S ? { key: null, seconds: null, boxLink: false }
-        : { key: 'reconnectingHint', seconds: waitShown(linkDownSeconds), boxLink: false };
     case 'reconnecting':
-      // A link that was up and dropped: the box, not the iPhone, is the question, and its own page is no help now.
-      return { key: 'reconnectingHint', seconds: waitShown(linkDownSeconds), boxLink: false };
+      return linkDownSeconds < SLOW_LINK_S ? { key: null, seconds: null, boxLink: false }
+        : linkDownSeconds < STARTING_S ? { key: 'startingHint', seconds: null, boxLink: false }
+        : { key: 'reconnectingHint', seconds: waitShown(linkDownSeconds), boxLink: false };
     default: return { key: null, seconds: null, boxLink: true };
   }
 }

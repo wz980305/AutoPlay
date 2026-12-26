@@ -2,11 +2,13 @@ import { capsule } from './capsule';
 import { startup, startupStats } from './startup';
 import { InputController } from './input';
 import { VideoPlayer } from './video';
-import { Connection } from './ws';
+import { Connection, PAGE_ID } from './ws';
 import { LagProbe } from './lag';
 import { windowResolution, exactResolution, showsExact, areaSize, sameStream, frameRateCheck, contentScale, type Area } from './display-fit';
 import { TESLA } from './flags';
-import { statusHint } from './status';
+import { keepPage } from './keep';
+import { screenFor, type BoxNote, type Screen } from './waiting';
+import { askAccess } from './access';
 import { t, language, setLanguage, type Key } from './i18n';
 import { boxPageUrl, isNight, nextTurn, panelFromHash, parseNightMode, type BoxLinkFrom } from './night';
 import { roughPlace, sunTimes, zonePlace, type Place, type SunTimes } from './sun';
@@ -27,7 +29,7 @@ const overlay = el('overlay'), app = el('app');
 const url = new URL(location.href);
 const fromUrl = url.searchParams.get('token');
 if (fromUrl) { localStorage.setItem('playport-token', fromUrl); url.searchParams.delete('token'); history.replaceState(null, '', url); }
-const token = fromUrl || localStorage.getItem('playport-token') || '';
+const token = fromUrl || (window as unknown as { playportToken?: string }).playportToken || localStorage.getItem('playport-token') || '';
 let active = false, painted = false, frames = 0, lastStats = performance.now();
 // Reported to the box every 10 s for its persistent drive diagnostics (no personal data).
 let reportFrames = 0, reportBytes = 0, reportStart = performance.now();
@@ -37,20 +39,24 @@ let reportFrames = 0, reportBytes = 0, reportStart = performance.now();
 let lastPaintAt = 0, handledDownAt = 0, touchSum = 0, touchCount = 0;
 // The same, per second, for the debug overlay (debug-hud.ts).
 let hudFrames = 0, hudBytes = 0, hudStart = performance.now();
-/** The page's state (viewer audit V3): the status line is t(state) and the hint under it is hintFor(), a function of
- *  the state (the old one was chosen once at load and said "add your iPhone" under "the box is not answering"). */
+/** The page's state (viewer audit V3). The screen without a picture is a function of it, of how long the link to the box
+ *  has been down and of what the box last said about itself and the iPhones (waiting.ts, 2026-12-27). */
 let state: Key = token ? 'connecting' : 'access';
-/** When the link to the box went down (or the page started without one), for the elapsed time in the hint. */
+/** When the link to the box went down (or the page started without one, or the car woke it up without one). */
 let linkDownAt = performance.now();
-function hintFor(): string {
-  const hint = statusHint(state, (performance.now() - linkDownAt) / 1000);
-  if (!hint.key) return '';
-  const text = t(hint.key as Key);
-  if (hint.seconds === null) return text;
-  const time = hint.seconds >= 60 ? `${hint.seconds / 60}${t('minutesUnit')}` : `${hint.seconds}${t('secondsUnit')}`;
-  return `${text}${language === 'zh' ? '' : ' '}${t('waited')}${time}`;
+let note: BoxNote | null = null;
+/** The box's goodbye, and when: what the link went down for. */
+let farewell: { why: 'update' | 'restart'; at: number } | null = null;
+function screenNow(): Screen {
+  const now = performance.now();
+  return screenFor(state, (now - linkDownAt) / 1000, note, farewell && { why: farewell.why, seconds: (now - farewell.at) / 1000 });
 }
-let lastAutoTarget = '', autoTimer = 0, displayBusy = false;
+function hintText(view: Screen): string {
+  if (!view.hint) return '';
+  const text = t(view.hint as Key, view.name ?? 'iPhone');
+  return view.seconds === null ? text : `${text}${language === 'zh' ? '' : ' '}${t('waited')}${view.seconds / 60}${t('minutesUnit')}`;
+}
+let lastAutoTarget = '', autoTimer = 0, leftTimer = 0, displayBusy = false;
 /** A change that cannot wait for the next session (codec failed, a setting changed by hand): why, for the box's log. */
 let urgentChange = '';
 /** This page asked for a renegotiation: keep the layout of the picture on screen until the new one comes. */
@@ -167,19 +173,37 @@ function render() {
   el<HTMLSelectElement>('language').value = language;
   refreshPickers();
   el('app').dataset.state = state;
-  el('connection-text').textContent = t(state);
-  el('connection-hint').textContent = hintFor();
-  // The box's own page is no help while the box itself does not answer: its row stays, dimmed (1.7.0). Taken away and
-  // given back with the connection - at every load of this page too - it moved the row under it by half a row.
-  if (boxPort) {
-    const off = !statusHint(state, 0).boxLink, row = el('box-link');
-    if (off) { row.setAttribute('aria-disabled', 'true'); row.tabIndex = -1; } else { row.removeAttribute('aria-disabled'); row.removeAttribute('tabindex'); }
-  }
+  showScreen();
   el('btn-reload').hidden = state !== 'access';
   el('overlay').hidden = painted || holding;
   el('app').dataset.live = String(painted || holding);
   el('capabilities').textContent = !isSecureContext ? t('decodingInsecure') : typeof VideoDecoder === 'undefined' ? t('decodingMissing') : t('decodingOk');
   syncApply();
+}
+/** The screen without a picture: the title, the line under it and the rows, as waiting.ts has them. Written only where
+ *  something changed: it is asked for every second while there is no link. */
+let shownScreen = '';
+function showScreen() {
+  const view = screenNow(), hint = hintText(view), all = JSON.stringify([view, hint, language, note?.update]);
+  if (all === shownScreen) return;
+  shownScreen = all;
+  el('connection-text').textContent = t(view.title as Key);
+  el('connection-hint').textContent = hint;
+  document.querySelector<HTMLElement>('.status .spinner')!.hidden = !view.busy;
+  // 「连接 iPhone」 calls the added iPhones (invite). It is there, dimmed, before the box has said anything: a row that
+  // came with the connection moved the ones under it.
+  const call = el<HTMLButtonElement>('btn-call');
+  call.hidden = view.call === null; call.disabled = view.call !== 'ready';
+  // The box's own page is no help while the box itself does not answer: its row stays, dimmed (1.7.0). Taken away and
+  // given back with the connection - at every load of this page too - it moved the row under it by half a row. Without
+  // an iPhone, or with one that has forgotten the box, the row says what it leads to (2026-12-27).
+  if (boxPort) {
+    const row = el('box-link'), name = row.querySelector<HTMLElement>('b')!;
+    if (view.boxReady) { row.removeAttribute('aria-disabled'); row.removeAttribute('tabindex'); } else { row.setAttribute('aria-disabled', 'true'); row.tabIndex = -1; }
+    name.dataset.i18n = view.box; name.textContent = t(view.box as Key);
+  }
+  // A new version was announced on the box's own page alone, which nobody opens day by day (2026-12-27).
+  for (const id of ['box-link', 'box-link-panel']) el(id).querySelector<HTMLElement>('.badge')!.hidden = note?.update !== 'available';
 }
 function fit() {
   // While CarPlay renegotiates, the last picture stays laid out as it was (the new areas belong to the next stream).
@@ -269,7 +293,7 @@ const video = new VideoPlayer(canvas, decoderError, () => {
   // Only when it changes: writing `hidden` again, even with the value it has, makes the browser work out styles anew,
   // and this runs for every frame (measured 2026-12-25 with scripts/soak.mjs: one recalculation a frame, and 0.64 ms
   // of the main thread for a frame against 0.33 without it).
-  if (!overlay.hidden) overlay.hidden = true;
+  if (!overlay.hidden) { overlay.hidden = true; firstLook(); }
   if (app.dataset.live !== 'true') app.dataset.live = 'true';
   if (holding) { holding = false; hideRecovering(); fit(); }
   if (wokeAt) { lifeEvent(14, { pictureMs: Math.round(performance.now() - wokeAt) }); wokeAt = 0; }
@@ -299,10 +323,39 @@ const connection = new Connection(token, {
     if (value === 'open' && closedAt) { lifeEvent(11, { downMs: Math.round(performance.now() - closedAt), failures: connection.failures }); closedAt = 0; }
     if (value === 'closed') { if (!closedAt) { closedAt = performance.now(); linkDownAt = closedAt; } if (!wokeAt) wokeAt = closedAt; reset(painted || holding); state = 'reconnecting'; }
     else if (value === 'connecting') { if (state !== 'reconnecting') state = 'connecting'; }
-    else { state = 'waiting'; lastHeard = performance.now(); void loadDisplay(); void checkPage(); }
+    else { state = 'waiting'; farewell = null; lastHeard = performance.now(); void loadDisplay(); void checkPage(); }
     render();
   },
+  // Reset since this page was kept, or since it was opened: the box's new token, and the page begins again with it.
+  onRefused() { void askAccess(5000).then(access => { if (access && access.token !== token) location.reload(); }); },
 });
+/** Somebody looks at this page and there is no CarPlay on it: the box calls the added iPhones in turn for a while
+ *  (CallRound.kt, 2026-12-27). Asked when the page opens, comes back or is tapped, never by a page that just stands
+ *  there: an iPhone gone into the house is not to be called back into a car nobody sits in. */
+function invite(tapped = false) {
+  if (active || document.hidden || !note) return;
+  if (!waitingSince) waitingSince = performance.now();
+  connection.send(tapped ? { type: 'invite', tapped } : { type: 'invite' });
+}
+/** Since when somebody has waited for CarPlay here; for the box's log (ev 18), which never said how long. */
+let waitingSince = 0;
+el('btn-call').onclick = () => {
+  invite(true);
+  // The row answers the finger at once; the box says who is being called within its next look.
+  note = { ...note, step: 'calling', why: undefined, ended: undefined }; showScreen();
+};
+/** Heard from the box: what it knows now. Heat is said over CarPlay too, where the stutter is seen; it was on the box's
+ *  own page alone. Once in ten minutes at the most: the kernel lets go and takes hold again. */
+let hotSaidAt = -Infinity;
+function heard(from: BoxNote | undefined) {
+  note = from ?? null;
+  if (note?.hot && performance.now() - hotSaidAt > 600_000) { hotSaidAt = performance.now(); toast(t('hot')); }
+}
+/** After this browser's first CarPlay picture, once: where the settings are. Nothing else on the page leads there. */
+function firstLook() {
+  if (readFlag('f50-tip-panel') || /iPhone|iPod/.test(navigator.userAgent)) return;
+  window.setTimeout(() => { if (painted && !panel.open && !readFlag('f50-tip-panel')) { saveFlag('f50-tip-panel', '1'); toast(t('tipPanel')); } }, 4000);
+}
 const input = new InputController(canvas, send); input.attach();
 /** Sends CarPlay day/night only on change; a new session (sentNight reset) always gets the current value. */
 function syncNight() {
@@ -355,13 +408,19 @@ function server(message: ServerMessage) {
   if (message.type === 'host-ui' && active) {
     openPanel(); return;
   }
+  if (message.type === 'box') { heard(message.box); render(); return; }
+  if (message.type === 'bye') { farewell = { why: message.box?.update === 'installing' ? 'update' : 'restart', at: performance.now() }; return; }
   if (message.type !== 'session' && message.type !== 'hello') return;
+  if (message.type === 'hello') { heard(message.box); if (!message.sessionActive) invite(); }
   if (!message.sessionActive) {
     // Ended to apply a new display (by this page or another): the phone comes straight back, keep the picture.
     const forDisplay = message.restarting === true || expectRestart;
     endExpectRestart(); reset(forDisplay && (painted || holding), forDisplay); state = forDisplay ? 'renegotiating' : 'waiting';
   }
-  else { endExpectRestart(); void loadDisplay(); active = true; canvas.inert = false; state = 'starting'; syncNight(); }
+  else {
+    if (waitingSince) { lifeEvent(18, { waitMs: Math.round(performance.now() - waitingSince) }); waitingSince = 0; }
+    endExpectRestart(); void loadDisplay(); active = true; canvas.inert = false; state = 'starting'; syncNight();
+  }
   render();
 }
 /** The car's on-screen keyboard (1.3.0): a Tesla sometimes raised its keyboard when the browser was brought back to
@@ -392,6 +451,7 @@ function openSetting(page: string, select: string) {
   row?.scrollIntoView({ block: 'center' }); row?.focus();
 }
 function openPanel() {
+  saveFlag('f50-tip-panel', '1');   // found by itself: nothing to say (firstLook)
   if (!panel.open) {
     el('settings-notices').append(el('toast'));
     panel.classList.remove('closing'); panel.showModal();
@@ -498,10 +558,18 @@ async function saveDisplay(target: Display, how: { defer?: boolean; reason: stri
   const restart = active && !how.defer && (!display || !sameStream(display, target));
   if (restart) { expectRestart = true; window.clearTimeout(expectTimer); expectTimer = window.setTimeout(() => { endExpectRestart(); fit(); }, DISPLAY_HOLD_MS); }
   try {
-    const { ok, body } = await askBox<{ ok?: boolean; deferred?: boolean }>(`/api/display?token=${encodeURIComponent(token)}`,
-      { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ ...target, defer: how.defer === true, reason: how.reason }) },
+    const { ok, body } = await askBox<{ ok?: boolean; deferred?: boolean; left?: boolean }>(`/api/display?token=${encodeURIComponent(token)}`,
+      { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ ...target, defer: how.defer === true, reason: how.reason, page: PAGE_ID }) },
       WRITE_MS);
     if (!ok || !body?.ok) throw new Error();
+    if (body.left) {
+      // The picture belongs to the car's page (WebHub.watchedElsewhere): this one shows it as it is, and asks again now
+      // and then in case it is the only one by then.
+      if (restart) { endExpectRestart(); fit(); }
+      setDisplayStatus(null);
+      window.clearTimeout(leftTimer); leftTimer = window.setTimeout(() => { lastAutoTarget = ''; scheduleAuto(); }, 20_000);
+      return true;
+    }
     if (body.deferred) { if (display) display.pending = true; setDisplayStatus('deferred'); return true; }
     // A change made here is confirmed by a passing capsule; one the page made by itself says nothing more (its cause
     // has its own capsule: 30 fps, H.264) - the footer said "Saved, reconnecting" for both until 1.7.0.
@@ -575,8 +643,8 @@ window.addEventListener('pagehide', () => input.releaseAll());
 document.addEventListener('visibilitychange',()=>{
   pageEvent(document.hidden ? 1 : 2);
   if (document.hidden) { input.releaseAll(); return; }
-  // The picture at once instead of the phone's next keyframe.
-  send({ type:'keyframe' }); fit(); scheduleAuto();
+  // The picture at once instead of the phone's next keyframe; without CarPlay, the iPhones are called.
+  send({ type:'keyframe' }); fit(); scheduleAuto(); invite();
 });
 /** Straight into the viewer log, not only every 10 s: ev 1 hidden, 2 shown, 5 resized (3/4, DOM fullscreen, are gone). */
 function pageEvent(ev: number) {
@@ -625,7 +693,7 @@ window.setInterval(()=>{ if (active) { lag.sent(performance.now()); connection.s
  *  2 new link, 3 network back), 14 first picture (pictureMs since waking), 17 decoder (see decoderError). */
 const PROBE_MS = 600, RELOAD_AFTER_MS = 15000;
 let lastTick = performance.now(), lastHeard = performance.now(), revived = 0, hiddenMeanwhile = document.hidden;
-let reloading = false, closedAt = 0, lifecycle: Record<string, number> = {}, probing = 0, wokeAt = 0;
+let askedAccessAt = 0, reloading = false, closedAt = 0, lifecycle: Record<string, number> = {}, probing = 0, wokeAt = 0;
 /** Straight into the viewer log whenever the link is open (also before CarPlay runs), else with the next open. */
 function lifeEvent(ev: number, data: Record<string, number> = {}) {
   lifecycle = { ...lifecycle, ev, ...data };
@@ -640,7 +708,7 @@ function wake(why: number) {
   if (!connection.isOpen) { revive(); lifeEvent(13, { how: 2, why }); return; }   // no link to ask on
   probing = window.setTimeout(() => {
     probing = 0;
-    if (lastHeard > asked) { lifeEvent(13, { how: 1, why, ms: Math.round(lastHeard - asked) }); send({ type:'keyframe' }); return; }
+    if (lastHeard > asked) { lifeEvent(13, { how: 1, why, ms: Math.round(lastHeard - asked) }); send({ type:'keyframe' }); invite(); return; }
     revive();
     lifeEvent(13, { how: 2, why });
   }, PROBE_MS);
@@ -690,9 +758,12 @@ window.setInterval(() => {
   lastTick = now; hiddenMeanwhile = document.hidden;
   // A gap in the picture while this timer did not run is the browser stopping the page, not a freeze (1.8.2).
   video.pageTick(now, late ? gap : 0);
-  if (!token) return;
+  // Opened before the box answered, in a browser that has never had its token: it is asked for until it is there.
+  if (!token) { if (!document.hidden && now - askedAccessAt > 3000) { askedAccessAt = now; void askAccess(2800).then(access => { if (access) location.reload(); }); } return; }
   if (holding && !late) { holdAwakeMs += Math.min(gap, 1000); if (holdAwakeMs > (holdForDisplay ? DISPLAY_HOLD_MS : HOLD_MS)) { holding = false; hideRecovering(); clearPicture(); fit(); render(); } }
-  if (!painted && (state === 'connecting' || state === 'reconnecting')) el('connection-hint').textContent = hintFor();   // the elapsed time
+  // The car slept meanwhile and the box with it: both start now, whatever the clock says.
+  if (late && !connection.isOpen) { linkDownAt = now; farewell = null; }
+  if (!painted && (state === 'connecting' || state === 'reconnecting')) showScreen();   // the elapsed time
   if (late) { lifeEvent(8, { gapMs: Math.round(gap) }); wake(1); }
   // The link died while in view: the box says something five times a second on every link (its marks), CarPlay or not.
   // Until 1.8.2 only a page showing CarPlay looked, and one waiting for the iPhone while the box lost its power stayed
@@ -804,6 +875,7 @@ function drawHud(lines: { text: string; level?: string }[]) {
 }
 window.setInterval(updateHud, 1000);
 render();fit();if(token) connection.connect();
+keepPage();
 // Back from the box page (1.5.0): a visit that began in the settings panel returns to it, at the category it left
 // from, and 完成 then returns to CarPlay - one step at a time, as the way in. The fragment is dropped at once, so a
 // reload shows the picture and not the panel.

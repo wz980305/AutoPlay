@@ -121,10 +121,11 @@ const seconds = ms => ms === null ? 'never' : `${(ms / 1000).toFixed(1)} s`;
   const held = await within(14000, async () => (await shown()).recovering);
   const said = await within(20000, async () => { const s = await shown(); return s.overlay && !s.recovering; });
   const { state, hint } = await shown();
-  console.log(`live, power cut: noticed after ${seconds(held)}, the screen that says what to check ${seconds(said)} later`);
+  console.log(`live, power cut: noticed after ${seconds(held)}, the screen that says so ${seconds(said)} later`);
   assert.ok(held !== null, 'a page showing CarPlay did not notice that its link had died');
   assert.ok(said !== null && said < 12000, 'the held picture never gave way to the reconnecting screen');
-  assert.equal(state, 'reconnecting'); assert.match(hint, /电源/);
+  // What is likely in the first minute; that the box is to be looked at comes after it (2026-12-27, check-car.mjs).
+  assert.equal(state, 'reconnecting'); assert.match(hint, /正在启动/);
   await sleep(9000);   // 15 s without a link: the page asks the web server whether it may load itself again
   const failures = await tried(); const start = Date.now(); await box.power(true);
   assert.notEqual(await within(6000, async () => { const s = await shown(); return s.live === 'true' && !s.recovering; }), null, 'no picture after the box came back');

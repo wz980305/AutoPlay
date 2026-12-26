@@ -1,10 +1,11 @@
 import { startup, startupStats } from './startup';
 import { parseWireMessage, type ClientMessage, type ServerMessage, type WireMessage } from './protocol';
+import { onPhone } from './flags';
 
 export type ConnectionState = 'connecting' | 'open' | 'closed';
 
-/** This page load's id (letters and digits). */
-const PAGE_ID = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
+/** This page load's id (letters and digits): the box tells pages apart by it. */
+export const PAGE_ID = Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, '0')).join('');
 
 /** A socket not open by then is given up for a new one: in the car a link opens in tens of milliseconds, and the
  *  first one tried right after a Tesla unfroze the page sometimes hung (2026-10-14). */
@@ -16,6 +17,8 @@ export interface ConnectionHandlers {
   onState: (state: ConnectionState) => void;
   onBytes?: (count: number) => void;
   onTiming?: (stats: Record<string, number>) => void;
+  /** The box does not know this page's token (WebSocket close code 1008): it was reset since the token was kept. */
+  onRefused?: () => void;
 }
 
 /** Reconnecting WebSocket client for the playport server. */
@@ -41,7 +44,7 @@ export class Connection {
     this.handlers.onState('connecting');
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     // page: this page's id, so the box replaces this page's old link at once when it connects again.
-    const url = `${scheme}://${location.host}/ws?token=${encodeURIComponent(this.token)}&page=${PAGE_ID}`;
+    const url = `${scheme}://${location.host}/ws?token=${encodeURIComponent(this.token)}&page=${PAGE_ID}${onPhone(navigator.userAgent) ? '&phone=1' : ''}`;
     startup.mark('wsNewMs');
     const socket = new WebSocket(url);
     socket.binaryType = 'arraybuffer';
@@ -85,9 +88,10 @@ export class Connection {
       const message = parseWireMessage(event.data);
       if (message) this.handlers.onWire(message);
     });
-    socket.addEventListener('close', () => {
+    socket.addEventListener('close', event => {
       window.clearTimeout(openTimer);
       if (this.socket !== socket) return;   // left by restart(), which already moved on
+      if (event.code === 1008) this.handlers.onRefused?.();
       if (!opened) this.failures++;
       // A link that had been up a while (the box closed it while the page was frozen): again at once, no back-off.
       if (opened && performance.now() - openedAt > 5000) this.retryDelayMs = 0;
@@ -106,7 +110,9 @@ export class Connection {
       this.retryTimer = null;
       this.open();
     }, this.retryDelayMs);
-    this.retryDelayMs = Math.min(Math.max(this.retryDelayMs * 2, 500), 5000);
+    // 2 s at the most (5 until 2026-12-27): a kept tab waits for the box at every start of the car, and half of the last
+    // pause is what it comes late by.
+    this.retryDelayMs = Math.min(Math.max(this.retryDelayMs * 2, 500), 2000);
   }
 
   get isOpen(): boolean { return this.socket?.readyState === WebSocket.OPEN; }
