@@ -138,29 +138,11 @@ msgstr "网络检查暂不可用（服务启动中或已停止）。"
 msgid "No custom domain set."
 msgstr "没有设置自定义域名。"
 
-msgid "certificate installed"
-msgstr "证书已装好"
-
-msgid "obtaining the certificate (a few minutes online)"
-msgstr "正在申请证书（联网后几分钟）"
-
-msgid "renewing the certificate"
-msgstr "正在续签证书"
-
-msgid "not obtained yet: check the SIM and the DNS provider credentials; retried every hour"
-msgstr "还没申请到：检查 SIM 卡、域名和 DNS 服务商的凭证；每小时重试"
-
-msgid "waiting for the internet"
-msgstr "等待联网"
-
-msgid "DNS record update failed, retrying"
-msgstr "更新域名解析失败，继续重试"
-
 msgid "Updating:"
 msgstr "正在升级："
 
-msgid "About 2–5 minutes; CarPlay is interrupted meanwhile."
-msgstr "约 2–5 分钟，期间 CarPlay 会断开。"
+msgid "About 2–5 minutes. CarPlay disconnects during installation and comes back by itself."
+msgstr "约 2–5 分钟。安装时会断开 CarPlay，完成后自动恢复。"
 
 msgid "Last update:"
 msgstr "上次升级："
@@ -189,8 +171,8 @@ msgstr "已是最新："
 msgid "Check now"
 msgstr "立即检查"
 
-msgid "Update AutoPlay now? CarPlay is interrupted for a few minutes."
-msgstr "现在升级 AutoPlay？CarPlay 会断开几分钟。"
+msgid "Update AutoPlay now? CarPlay disconnects during installation and comes back by itself. Update only while the car is parked."
+msgstr "现在升级 AutoPlay？安装时会断开 CarPlay，完成后自动恢复。请在停车时升级。"
 
 msgid "Update now"
 msgstr "立即升级"

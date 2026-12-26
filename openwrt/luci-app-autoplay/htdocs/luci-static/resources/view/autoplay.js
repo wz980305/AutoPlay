@@ -27,6 +27,13 @@ function screenAddress(own, host, viewer) {
 	return 'https://' + (name || host) + ':' + viewer + '/';
 }
 
+// What the box writes for this page is in Chinese, with its English beside it (settings_en.told): in Chinese when LuCI
+// is, which this page's one translation tells.
+function said(state, key) {
+	var chinese = _('Running') != 'Running';
+	return (!chinese && state.en && state.en[key]) || state[key] || '';
+}
+
 function running(services) {
 	var instances = (services && services.autoplay && services.autoplay.instances) || {};
 	return Object.keys(instances).some(function(name) { return instances[name].running; });
@@ -172,44 +179,32 @@ return view.extend({
 			var warning = node.querySelector('#autoplay-network-warning');
 			var certificate = node.querySelector('#autoplay-certificate');
 			var screen = node.querySelector('#autoplay-screen');
-			function updateWarning() {
-				return L.resolveDefault(fs.read('/var/run/autoplay/network-status.json'), '').then(function(raw) {
-					var state;
-					try { state = JSON.parse(raw); } catch (e) { state = {}; }
-					warning.textContent = Date.now() / 1000 - state.checked_at < 45
-						? state.warning || '' : _('Network check unavailable (service starting or stopped).');
-				});
-			}
-			function updateCertificate() {
-				return L.resolveDefault(fs.read('/opt/autoplay/state/own-domain.json'), '').then(function(raw) {
-					var own;
-					try { own = JSON.parse(raw) || {}; } catch (e) { own = {}; }
-					if (screen)
-						screen.href = screenAddress(own, host, viewer);
-					if (!own.name)
-						certificate.textContent = _('No custom domain set.');
-					else
-						certificate.textContent = own.name + ': ' + ({
-							ready: _('certificate installed'), issuing: _('obtaining the certificate (a few minutes online)'),
-							renewing: _('renewing the certificate'), retry: _('not obtained yet: check the SIM and the DNS provider credentials; retried every hour')
-						}[own.phase] || _('waiting for the internet')) + (own.record == 'failed' ? '; ' + _('DNS record update failed, retrying') : '');
-				});
-			}
-			poll.add(updateWarning, 10);
-			poll.add(updateCertificate, 30);
-
-			var box = node.querySelector('#autoplay-update');
 			function readJson(path) {
 				return L.resolveDefault(fs.read(path), '').then(function(raw) {
 					try { return JSON.parse(raw) || {}; } catch (e) { return {}; }
 				});
 			}
-			function run(action) {
-				return fs.exec('/usr/libexec/autoplay-update', [ action ]).then(function(res) {
-					if (res.stdout && action == 'start')
-						ui.addNotification(null, E('p', res.stdout.trim()), 'info');
-					return updateProgram();
+			// The warning and the certificate, as the service says them itself (supervisor_openwrt.tell_luci).
+			function updateNetwork() {
+				return Promise.all([
+					readJson('/var/run/autoplay/network-status.json'),
+					readJson('/opt/autoplay/state/own-domain.json')
+				]).then(function(data) {
+					var state = data[0], own = data[1], fresh = Date.now() / 1000 - state.checked_at < 45;
+					var unknown = _('Network check unavailable (service starting or stopped).');
+					warning.textContent = fresh ? said(state, 'warning') : unknown;
+					if (screen)
+						screen.href = screenAddress(own, host, viewer);
+					certificate.textContent = !own.name ? _('No custom domain set.')
+						: own.name + ': ' + (fresh ? said(state, 'certificate') : unknown);
 				});
+			}
+			poll.add(updateNetwork, 10);
+
+			var box = node.querySelector('#autoplay-update');
+			function run(action) {
+				// What came of it is in the block itself: "Updating", or what kept it from starting.
+				return fs.exec('/usr/libexec/autoplay-update', [ action ]).then(updateProgram);
 			}
 			function line(title, text) {
 				return E('p', {}, [ E('strong', {}, title), text ? ' ' + text : '' ]);
@@ -222,8 +217,8 @@ return view.extend({
 					var found = data[0], progress = data[1], now = Date.now() / 1000, items = [];
 					var busy = progress.phase && progress.phase != 'done' && progress.phase != 'failed' && now - progress.at < 1200;
 					if (busy) {
-						items.push(line(_('Updating:'), progress.message));
-						items.push(E('p', {}, _('About 2–5 minutes; CarPlay is interrupted meanwhile.')));
+						items.push(line(_('Updating:'), said(progress, 'message')));
+						items.push(E('p', {}, _('About 2–5 minutes. CarPlay disconnects during installation and comes back by itself.')));
 						return dom.content(box, items);
 					}
 					// A failure no longer matters once a later check finds the box up to date (updated by hand, say).
@@ -234,15 +229,15 @@ return view.extend({
 					// nothing to install wrote no version and is no update.
 					var stale = progress.phase == 'done' && (!progress.version || (found.current && progress.version != found.current));
 					if ((progress.phase == 'done' || progress.phase == 'failed') && now - progress.at < 86400 && !settled && !stale)
-						items.push(line(progress.phase == 'done' ? _('Last update:') : _('Last update did not finish:'), progress.message));
+						items.push(line(progress.phase == 'done' ? _('Last update:') : _('Last update did not finish:'), said(progress, 'message')));
 					if (found.error)
-						items.push(line(_('Checking for updates failed:'), found.error));
+						items.push(line(_('Checking for updates failed:'), said(found, 'error')));
 					else if (found.available) {
 						items.push(line(_('New version %s').format(found.latest), _('(installed: %s)').format(found.current || _('an older version'))));
 						if (found.notes)
 							items.push(E('pre', { 'style': 'white-space:pre-wrap' }, found.notes));
 						if (!found.online)
-							items.push(E('p', {}, (found.reason ? found.reason + '：' : '') + _('This version changes the system: reinstall as the installation guide describes.')));
+							items.push(E('p', {}, _('This version changes the system: reinstall as the installation guide describes.')));
 					}
 					else if (found.latest)
 						items.push(line(_('Up to date:'), found.latest));
@@ -251,7 +246,8 @@ return view.extend({
 						buttons.push(' ', E('button', {
 							'class': 'btn cbi-button cbi-button-action',
 							'click': ui.createHandlerFn(this, function() {
-								if (confirm(_('Update AutoPlay now? CarPlay is interrupted for a few minutes.')))
+								// Asked here, so that a CarPlay in use is no reason to refuse (/usr/libexec/autoplay-update).
+								if (confirm(_('Update AutoPlay now? CarPlay disconnects during installation and comes back by itself. Update only while the car is parked.')))
 									return run('start');
 							})
 						}, _('Update now')));
@@ -262,7 +258,7 @@ return view.extend({
 				});
 			}
 			poll.add(updateProgram, 5);
-			return Promise.all([ updateWarning(), updateCertificate(), updateProgram() ]).then(function() { return node; });
+			return Promise.all([ updateNetwork(), updateProgram() ]).then(function() { return node; });
 		});
 	}
 });

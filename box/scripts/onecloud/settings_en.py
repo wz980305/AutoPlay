@@ -65,8 +65,8 @@ TEXT = {
     # Updates
     "程序更新": "Software update", "检查更新": "Check for updates", "正在检查更新…": "Checking for updates…", "当前版本": "Installed version",
     "正在升级": "Updating", "立即升级": "Update now", "已是最新": "Up to date", "上次升级": "Last update", "上次升级未完成": "The last update wasn’t finished",
-    "检查更新失败": "Couldn’t check for updates", "完整更新说明": "Release notes", "安装时会断开 CarPlay，完成后自动恢复。":
-        "CarPlay disconnects during installation and comes back by itself.",
+    "检查更新失败": "Couldn’t check for updates", "完整更新说明": "Release notes", "请停车后再升级。": "Park before you update.",
+    "安装时会断开 CarPlay，完成后自动恢复。": "CarPlay disconnects during installation and comes back by itself.",
     "更新清单未通过签名验证，已忽略。": "The update list wasn’t signed correctly and was ignored.",
     "更新清单未通过签名验证，已停止。": "The update list wasn’t signed correctly, so the update was stopped.",
     "无法连接 GitHub 和下载镜像，请稍后再试。": "GitHub and the download mirrors couldn’t be reached. Try again later.",
@@ -107,7 +107,7 @@ TEXT = {
     "联网后会自动续签。": "The box renews the certificate by itself once it is online.", "车机会提示不安全。": "The car warns that the page isn’t secure.",
     "缺少 CarPlay 认证文件": "CarPlay identity files are missing", "按「AI 安装说明」放置后将自动开始工作。": "Add them as the AI install guide describes. The box then starts by itself.",
     "CarPlay 认证文件无法使用": "The CarPlay identity files can’t be used", "请按「AI 安装说明」重新放置。": "Add them again as the AI install guide describes.",
-    "盒子无 4G 网络": "The box has no mobile data", "CarPlay 不受影响，车机自带的音乐、地图无法联网。": "CarPlay isn’t affected. The car’s own music and maps are offline.",
+    "CarPlay 不受影响": "CarPlay isn’t affected", "盒子无 4G 网络": "The box has no mobile data", "CarPlay 不受影响，车机自带的音乐、地图无法联网。": "CarPlay isn’t affected. The car’s own music and maps are offline.",
     "车机网络设置失败": "The car’s network setup failed", "正在降速，CarPlay 可能卡顿，请移至阴凉处。": "It is running slower and CarPlay may stutter. Move it out of the sun.",
     "联网检查需要一个明确的 LAN DHCP 和 dnsmasq 实例": "The connectivity checks need one LAN with DHCP and one dnsmasq",
     "联网检查别名地址已被 LAN 使用": "The address for the connectivity checks is already used in the LAN",
@@ -144,19 +144,24 @@ PATTERNS = [(re.compile(pattern), words) for pattern, words in (
     (r"证书已于 (.+) 过期", r"The certificate ran out on \1"),
     (r"(DNS 服务商未接受域名或 Token|此域名近期申请的证书过多)，([^。]+)", r"{1}. {2}"),
     (r"盒子温度已达 (\S+) °C", r"The box has reached \1 °C"),
-    (r"(.+)。CarPlay 不受影响。", r"{1}. CarPlay isn’t affected."),
     (r"(\w+): (.+)", r"\1: {2}"),
-    (r"(.+)，需要按发布说明手动升级。", r"{1} and has to be installed by hand, as the release notes describe."),
-    (r"特斯拉无法访问局域网地址 (.+)", r"A Tesla can’t reach the LAN address \1"),
-    (r"它不在 100\.64\.0\.0/10 内，请在 OpenWrt 后台「网络 → 接口 → LAN」改回 (.+)，或重新安装 AutoPlay。",
-     r"It isn’t in 100.64.0.0/10. Change it back to \1 in OpenWrt under Network, Interfaces, LAN, or install AutoPlay again."),
-    (r"特斯拉不支持信道 (.+)", r"A Tesla can’t use channel \1"),
-    (r"「(.+)」所在的网络 (.+) 尚无地址。?", r"“\1” is in the network \2, which has no address yet"),
-    (r"「(.+)」尚未开启。?", r"“\1” isn’t on yet"),
-    (r"「(.+)」尚无信道。?", r"“\1” has no channel yet"),
-    (r"(\S+) 与特斯拉的网段冲突", r"\1 is in the Tesla’s address range"),
-    (r"(\S+) 已在用 (\S+)，与 (\S+) 重叠，请检查运营商或上游网络。", r"\1 already uses \2, which overlaps \3. Check the mobile operator or the network in front."),
-    # The update's own steps and failures (update.py)
+    (r"(.+)，需要按发布说明手动升级", r"{1} and has to be installed by hand, as the release notes describe"),
+    (r"特斯拉无法访问局域网地址 ([^：]+)", r"A Tesla can’t reach the LAN address \1"),
+    (r"它不在 100\.64\.0\.0/10 内，请在 OpenWrt 后台「网络 → 接口 → LAN」改回 (.+)，或重新安装 AutoPlay",
+     r"It isn’t in 100.64.0.0/10. Change it back to \1 in OpenWrt under Network, Interfaces, LAN, or install AutoPlay again"),
+    (r"特斯拉不支持信道 ([^：]+)", r"A Tesla can’t use channel \1"),
+    (r"「(.+)」所在的网络 (.+) 尚无地址", r"“\1” is in the network \2, which has no address yet"),
+    (r"「(.+)」尚未开启", r"“\1” isn’t on yet"),
+    (r"「(.+)」尚无信道", r"“\1” has no channel yet"),
+    (r"([^\s：]+) 与特斯拉的网段冲突", r"\1 is in the Tesla’s address range"),
+    (r"(\S+) 已在用 (\S+)，与 (\S+) 重叠，请检查运营商或上游网络", r"\1 already uses \2, which overlaps \3. Check the mobile operator or the network in front"),
+    # The update's own steps and failures (update.py); what a check or a download ran into, for LuCI: this page says it
+    # in one sentence (settings_page.check_failure)
+    (r"下载失败（(.+)）。网络恢复后再试，或在设置里换一个镜像", r"The download failed (\1). Try again when the box is online, or set another mirror"),
+    (r"下载失败：(\S+) 秒内没有拿到更新清单（(.+)）。网络恢复后再试，或在设置里换一个镜像",
+     r"The update list didn’t arrive within \1 seconds (\2). Try again when the box is online, or set another mirror"),
+    (r"更新清单的签名不对，已忽略（可能是镜像或网络被篡改；(.+)）", r"The update list wasn’t signed correctly and was ignored. The mirror or the network may have changed it (\1)"),
+    (r"检查更新失败：(.+)", r"The check failed (\1)"),
     (r"无法启动升级：(.+)", r"The update couldn’t be started ({1})"),
     (r"正在下载退回用的 (.+)", r"Downloading \1 to be able to go back"),
     (r"正在下载 (.+)，共 (\S+) MB", r"Downloading \1, \2 MB in all"),
@@ -205,6 +210,13 @@ def say(text):
         if mark in text[:-1]:
             return ". ".join(say(part).rstrip(".") for part in text.split(mark) if part) + ("." if text.endswith("。") else "")
     return text if re.search("[\u3400-\u9fff]", text) else text.replace("、", ", ")   # a list of packages
+
+
+def told(**texts):
+    """The same texts in English, under "en", for the files LuCI reads: LuCI is in whichever language its reader chose.
+    Several notices come joined by 「；」 and leave as sentences."""
+    return {"en": {key: " ".join(say(part) for part in text.split("；") if part.strip()) for key, text in texts.items()
+                   if isinstance(text, str) and HAN.search(text)}}
 
 
 _BLOCKS = re.compile(r"(<script\b.*?</script>|<style\b.*?</style>)", re.S)

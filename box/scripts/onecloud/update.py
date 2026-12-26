@@ -33,6 +33,8 @@ import time
 import urllib.parse
 import urllib.request
 
+import settings_en
+
 # The release location (docs/RELEASE.md): one GitHub Release per version in github.com/wz980305/AutoPlay carries the
 # signed manifest, the program bundle, the OpenWrt packages and their signed SHA256SUMS (DashPlay kept the packages in a
 # second repository, openwrt-dashplay; AUTOPLAY_UPDATE_FEED_REPO still allows that layout). The DashPlay feeds carry
@@ -350,6 +352,8 @@ def current_version(root=None, openwrt=True):
 
 
 def save(path, value):
+    """What it says goes with its English (settings_en.told): LuCI shows it as it is written here."""
+    value = {**value, **settings_en.told(**{key: value.get(key) for key in ("message", "error", "reason")})}
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(value, ensure_ascii=False) + "\n")

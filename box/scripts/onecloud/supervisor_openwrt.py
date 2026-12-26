@@ -36,6 +36,7 @@ import urllib.request
 
 from boxnet import ensure_keystore, serves_unfit
 import clock_floor
+import settings_en
 from settings_page import SettingsPage
 import state as state_files
 from status_model import Status
@@ -219,9 +220,25 @@ def has_tailscale(ip_addresses):
                for fields in (line.split() for line in (ip_addresses or "").splitlines()))
 
 
-def refresh_network_warning(lan_device, status, base_warning="", path=None):
-    """Read live routes without changing them; publish only a warning for settings and LuCI. Written only when
-    the text changes (the file is on tmpfs, but LuCI polls it; reliability_audit #11)."""
+def tell_luci(status, state=None, path=None):
+    """What LuCI shows of this service: the network's warning and how the own name's certificate is doing, in the box
+    page's words and in English (settings_en.told). Written only when a text changes (the file is on tmpfs, but LuCI polls
+    it; reliability_audit #11), and once in 40 s: after 45 s LuCI says it does not know.
+
+    2026-12-27: also while the Wi-Fi is waited for. LuCI, where a Wi-Fi switched off is switched on again, then said only
+    that the check was unavailable. And the certificate as own_domain has it: LuCI judged by the phase alone, and called a
+    certificate that was valid for weeks "not obtained yet" once its renewal had failed."""
+    name = status.get("own_name")
+    texts = {"warning": status.get("warning") or "", "certificate": own_domain.message(state, name) if state and name else ""}
+    path = path or RUN / "network-status.json"
+    current = state_files.load_json(path, {})
+    if not isinstance(current, dict) or any(current.get(key) != text for key, text in texts.items()) \
+            or time.time() - current.get("checked_at", 0) > 40:
+        state_files.save_json(path, {**texts, **settings_en.told(**texts), "checked_at": int(time.time())}, sync=False)
+
+
+def refresh_network_warning(lan_device, status, base_warning="", path=None, state=None):
+    """Read live routes without changing them; publish only a warning for settings and LuCI (tell_luci)."""
     try:
         addresses = subprocess.run(["ip", "-4", "-o", "addr", "show"], capture_output=True, text=True, timeout=5)
         if addresses.returncode:
@@ -239,11 +256,7 @@ def refresh_network_warning(lan_device, status, base_warning="", path=None):
     except (OSError, subprocess.SubprocessError):
         warning = "暂时无法检查特斯拉网段冲突：稍后会自动重试。"
     status["warning"] = "；".join(x for x in (base_warning, warning) if x)
-    path = path or RUN / "network-status.json"
-    current = state_files.load_json(path, {})
-    if not isinstance(current, dict) or current.get("warning") != status["warning"] \
-            or time.time() - current.get("checked_at", 0) > 40:   # LuCI shows "unavailable" after 45 s
-        state_files.save_json(path, {"warning": status["warning"], "checked_at": int(time.time())}, sync=False)
+    tell_luci(status, state, path)
 
 
 def own_config(config):
@@ -885,6 +898,7 @@ def main():
                 reason = why
                 status["warning"] = waiting_warning(why)
                 wifi_status(None, why)
+            guard["warning"](tell_luci, status, state)
             bluetooth.tick()
             receiver.tick()
             if not settings_open and time.monotonic() - waited_since >= 5:   # a Wi-Fi coming up as usual needs a few seconds more
@@ -914,7 +928,7 @@ def main():
         status.update(ssid=network["ssid"], home=f"http://{host}:{SETTINGS_PORT}/",
                       entries=page_entries(name, host, viewer, False))
         guard["certificate"](certificate_status)
-        refresh_network_warning(network["device"], status, base_warning)
+        refresh_network_warning(network["device"], status, base_warning, state=state)
         trusted[:] = trusted_networks(network)
         if not settings_open:
             settings.start(SETTINGS_PORT)
@@ -984,7 +998,7 @@ def main():
             if time.monotonic() >= next_check:
                 next_check = time.monotonic() + RECHECK_EVERY
                 guard["tesla"](tesla_status)
-                guard["warning"](refresh_network_warning, network["device"], status, base_warning)
+                guard["warning"](refresh_network_warning, network["device"], status, base_warning, state=state)
                 guard["phone"](phone_status)
                 guard["system"](system_status)
                 guard["certificate"](certificate_status)
