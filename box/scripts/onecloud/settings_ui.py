@@ -450,7 +450,8 @@ def page(title, body, refresh=False, done=None, out=None, capsule="", follow=Fal
     html = (f'<!doctype html><html lang=zh-CN><head><meta charset=utf-8>'
             f'<meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover">'
             f'<meta name=color-scheme content="light dark">{meta}'
-            f'<title>{escape(title)}</title><script>{VISIT}</script><style>{CSS}</style></head>'
+            f'<title>{escape(title)}</title><link rel=icon type=image/png sizes=180x180 href=/icon.png><link rel=apple-touch-icon href=/icon.png>'
+            f'<script>{VISIT}</script><style>{CSS}</style></head>'
             f'<body><header><div>{lead}<h1>{escape(title)}</h1>{trail}</div></header>{body}{keep_words(capsule)}{SCRIPT}{PRESS}</body></html>')
     if refresh or not follow:
         return html

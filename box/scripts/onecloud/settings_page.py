@@ -83,6 +83,7 @@ TITLE = "AutoPlay 设置"   # what the CarPlay page's row calls it (连接 → A
 # and the CarPlay icon that opens it (after 1.6.0: the panel was 「AutoPlay 设置」 and this page 「AutoPlay 盒子」, owner's call)
 # Which category a button's answer is shown on: the redirect after a POST carries it as the address's fragment.
 PANE_AFTER = {"/update": "#update"}
+ICON = "playport/web/dist/icon.png"
 
 # The longest a check started from the page shows as running. "Checking" stays until the check ends: update.latest_manifest gives up as a whole after update.CHECK_LIMIT (60 s,
 # 1.5.3); this is only the guard against a check that never comes back. It was 90 s while a check could take two
@@ -196,6 +197,11 @@ class SettingsPage:
                               "version": update.bundled_version(Path(__file__).resolve().parent)}
                     return self._send(200, diagnostics.DiagLog(page.state / "diag").text(header), "text/plain; charset=utf-8",
                                       {"Content-Disposition": 'attachment; filename="autoplay-diag.txt"'})
+                if self.path == "/icon.png":   # the same file the CarPlay page has: the tab, a favourite, a phone's home screen
+                    try:
+                        return self._send(200, (page.root / ICON).read_bytes(), "image/png")
+                    except OSError:
+                        return self._send(404, "", "image/png")
                 if self.path == "/status.json":
                     return self._send(200, json.dumps(page.status(), ensure_ascii=False), "application/json")
                 if self.path.split("?")[0] == "/diag":
