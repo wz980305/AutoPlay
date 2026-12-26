@@ -287,7 +287,7 @@ CSS = re.sub(r"\n\s*\n+", "\n", re.sub(r"/\*.*?\*/", "", STYLE.replace("@LIGHT@"
 # by itself, as the CarPlay picture does; without turn= the hour's rule stands.
 # 1.8.2: and size=85, 100 or 115, the 「CarPlay 内容大小」 in use: the page takes the panel's factor (1/1.2, 1, 1.25, as
 # display-fit.ts contentScale), for the whole visit whatever the hour, so the two stay alike at every size.
-# 1.8.5: and lang=zh or en, the language that page is in. The server reads it (settings_en.language) and keeps it in a
+# 2026-12-27: and lang=zh or en, the language that page is in. The server reads it (settings_en.language) and keeps it in a
 # cookie; here it only leaves the address with the others.
 VISIT = ('(function(){var d=document.documentElement,q=location.search,n=Date.now(),'
          'a=/[?&]night=([01])(?=&|$)/.exec(q),f=/[?&]from=(panel|page)(?=&|$)/.exec(q),u=/[?&]turn=(\\d{9,11})(?=&|$)/.exec(q),'

@@ -47,7 +47,7 @@ export function nextTurn(mode: NightMode, now: Date, sunOn: (day: Date) => SunTi
 export type BoxLinkFrom = 'panel' | 'page';
 /** turn (1.6.5): when the schedule next changes day and night (nextTurn), so the box page changes with it. size
  *  (1.8.2): the 「CarPlay 内容大小」 in use (85, 100 or 115), so the box page is as large as the panel (contentScale).
- *  lang (1.8.5): the language this page is in; the box page was in Chinese alone until then (settings_en.py). */
+ *  lang (2026-12-27): the language this page is in; the box page was in Chinese alone until then (settings_en.py). */
 export function boxPageUrl(hostname: string, port: number, night: boolean, from: BoxLinkFrom, turn: number | null = null,
   size: number | null = null, lang: 'zh' | 'en' | null = null): string {
   return `http://${hostname}${port === 80 ? '' : `:${port}`}/?night=${night ? 1 : 0}&from=${from}${turn ? `&turn=${Math.round(turn / 1000)}` : ''}`
