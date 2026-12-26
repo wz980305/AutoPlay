@@ -1026,7 +1026,7 @@ class RecoveryTests(unittest.TestCase):
             update.save(self.root / 'state/update-status.json', record)
             self.journal(phase='installing', target='2026.11.1', previous='2026.10.25', previous_files=[str(self.previous)])
             update.recover(self.root, say=lambda _: None, version='2026.11.1', run_apk=lambda files: self.fail('no rollback'))
-            self.assertEqual(update.read(self.root / 'state/update-status.json'), record)
+            self.assertEqual(update.read(self.root / 'state/update-status.json'), {**record, **update.settings_en.told(message=record['message'])})
             self.assertTrue(update.running(self.root))
 
     def test_an_install_of_this_boot_is_left_to_the_installer(self):
@@ -1040,7 +1040,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertIsNone(update.recover(self.root, say=lambda _: None, version='2026.10.25',
                                          run_apk=lambda files: self.fail('no rollback while the installer works')))
         self.assertEqual(update.read(update.journal_path(self.root))['phase'], 'installing')
-        self.assertEqual(update.read(self.root / 'state/update-status.json'), record)
+        self.assertEqual(update.read(self.root / 'state/update-status.json'), {**record, **update.settings_en.told(message=record['message'])})
         self.assertFalse((self.root / 'state/diag').exists(), 'nothing done, nothing said')
         self.boot('later')   # the box restarted before the install ended: now it is recovered
         self.assertIn('rolled back', update.recover(self.root, say=lambda _: None, version='2026.10.25',

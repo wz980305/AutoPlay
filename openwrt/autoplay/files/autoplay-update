@@ -1,8 +1,9 @@
 #!/bin/sh
 # LuCI's way to AutoPlay's online update (its rpcd ACL allows only this command): check for a release, or start
-# an update apart from the autoplay service (update.py launch).
+# an update apart from the autoplay service (update.py launch). LuCI's own question before it says that CarPlay
+# disconnects: whoever comes here has agreed to that.
 case "$1" in
 	check) exec /usr/bin/python3 /opt/autoplay/update.py check --root /opt/autoplay ;;
-	start) exec /usr/bin/python3 /opt/autoplay/update.py launch --root /opt/autoplay ;;
+	start) exec /usr/bin/python3 /opt/autoplay/update.py launch --carplay-ends --root /opt/autoplay ;;
 	*) echo "usage: $0 check|start" >&2; exit 2 ;;
 esac

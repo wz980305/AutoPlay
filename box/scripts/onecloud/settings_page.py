@@ -682,7 +682,7 @@ class SettingsPage:
                     + f'<form method=post action=/pair>{ui.hidden(nonce, confirmed="1")}'
                     + ui.group("", '<button class="cell action" name=action value=start>断开并添加</button>') + '</form>')
         if kind == "update":
-            return ("立即升级", "/#update", ui.group("", in_use, "安装时会断开 CarPlay，完成后自动恢复。")
+            return ("立即升级", "/#update", ui.group("", in_use, "请停车后再升级。安装时会断开 CarPlay，完成后自动恢复。")
                     + f'<form method=post action=/update>{ui.hidden(nonce, confirmed="1")}'
                     + ui.group("", '<button class="cell action" name=action value=install>立即升级</button>') + '</form>')
         return None
