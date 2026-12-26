@@ -37,7 +37,10 @@ KEEP = re.compile(r"viewer stats|Receive: (video|audio)|session (active|ended)|d
                   # sound gone after a call, and the record could not say when the call had ended).
                   r"|CarPlay app states"
                   # Review 2026-12-04: the receiver ends a session whose iPhone has left the Wi-Fi (StationWatch).
-                  r"|left the access point")
+                  r"|left the access point"
+                  # Review 2026-12-27: somebody waits at a page and the iPhones are called in turn (whom, and what came of
+                  # it, the invitations' own lines say), and CarPlay ended on the box's page.
+                  r"|for CarPlay: inviting|ended on the box's page")
 # The supervisor's own lines (review 2026-12-22): when each part of a start was ready and when one was started again.
 # None of them was in the record, so what a slow start waited for had to be worked out from the receiver's. The others
 # name the Wi-Fi and stay on the box (state/logs).
