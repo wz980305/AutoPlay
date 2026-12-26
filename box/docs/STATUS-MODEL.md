@@ -35,7 +35,15 @@ entry whose `since` is far behind `updated`. `reason` is a short machine word
 `own_domain.message`), LuCI shows them as they are. The flat keys next to the
 domains (`mode`, `ssid`, `home`, `entries`, `name`, `warning`, `own_name`,
 `tesla_offline`, `tesla_upstream`, ...) are what the page and the receiver
-already read from DashPlay; they stay.
+already read from DashPlay; they stay. `slowed` (since 2026-12-27) is true while
+the kernel holds the processor back for heat: the receiver passes it on to the
+CarPlay page, where the stutter is seen.
+
+Readers: the settings page, the update's health check, and since 2026-12-27 the
+receiver (`BoxFiles.kt`), which makes one short note of it for the CarPlay page
+(`BoxNote`). LuCI reads `/var/run/autoplay/network-status.json`: the network's
+warning and the certificate's line as this service says them, with their English
+under `en` (`supervisor_openwrt.tell_luci`).
 
 ## Domains
 
@@ -78,9 +86,12 @@ it; DuckDNS and the certificate do.
 
 ### identity — the owner's accessory identity
 
-`provided` or `missing` (`files-missing`). Only the presence of the two files
-under `identity/offline-mfi/` is checked; their contents are never read by the
-box side.
+`provided`, `missing` (`files-missing`) or `unusable` (`files-unusable`, since
+2026-12-27: the receiver said at its start that it cannot sign with them). Only
+the presence of the two files under `identity/offline-mfi/` is checked here;
+their contents are never read by the box side. In both failures the receiver
+runs without wireless CarPlay and its page says what is missing; the box starts
+anew once the files are there, or are other files.
 
 ### phone — the paired iPhone (6i)
 
@@ -89,7 +100,7 @@ box side.
 | `live` | — : CarPlay is streaming (`active`) |
 | `idle` | last bridge word, if any: `page-timeout`, `busy`, `aborted`, `timeout`, `refused`, `not-paired`, `powered-off`, `blocked`, `no-adapter`, `bluez-gone`, `auth-failed`, `unknown` |
 | `declined` | — : the owner declined the last invitation on the page |
-| `pairing-lost` | `pairing-lost` or `auth-failed` twice in a row: the iPhone forgot the pairing; the page says "请删除此 iPhone 后重新添加" |
+| `pairing-lost` | `pairing-lost` or `auth-failed` twice in a row: the iPhone forgot the pairing; `phone` is its address (2026-12-27), so the page names it. Adding it again is enough: it is listed under 附近的 iPhone with 「重新配对」 |
 
 The words come from `bt-bridge: reason=<word>` lines that `bridge.py` prints
 on failure (`bridge_reasons.py`); the supervisor reads the last five.
@@ -104,7 +115,7 @@ on failure (`bridge_reasons.py`); the supervisor reads the last five.
 | `renewing` | — | acme.sh is running for a certificate in the last third of its life (30 days before the end of a 90-day certificate, 21 of a 64-day one, 15 of a 45-day one; `own_domain.renew_margin`) |
 | `expiring_soon` | retry reason or — | the renewal is late: a quarter of the renewal time is gone and the old certificate is still the one installed (under 22.5 days of a 90-day certificate, 16 of 64, 11 of 45). Orange bar. Until 1.8.3: under 30 days, which a certificate renewed on time also passed through |
 | `expired` | retry reason or — | orange bar: renews when the box is online |
-| `failed` | `not-obtained`, or a failure code (1.1.0 D3): `curl<N>` (curl's exit code from acme.sh's log: 6 name lookup, 7 connect, 28 timeout), `timeout` (acme.sh's 600 s cap or openssl hanging), `network`, `certificate` (the issued chain did not verify), `acme` (anything else acme.sh refused) | the settings page turns the code into words (`own_domain.reason_text`); never a message, which could carry the token |
+| `failed` | `not-obtained`, or a failure code (1.1.0 D3): `curl<N>` (curl's exit code from acme.sh's log: 6 name lookup, 7 connect, 28 timeout), `timeout` (acme.sh's 600 s cap or openssl hanging), `network`, `certificate` (the issued chain did not verify), `credentials` (the DNS provider refused the domain or the token) and `limit` (too many certificates for this name lately), both since 2026-12-27, `acme` (anything else acme.sh refused) | the settings page turns the code into words (`own_domain.reason_text`); never a message, which could carry the token |
 
 Retries 60/120/300/900 s then hourly; a WAN-up or NTP hotplug event wakes the
 maintainer at once (`/var/run/autoplay/wan-up`). Every acme.sh request runs through a
@@ -115,6 +126,10 @@ acme.sh keeps a renewal time of its own, taken from the CA's renewal window, and
 then. The box asks from the start of the last third of the certificate's life; an answer of 2 that leaves the
 installed certificate as it was is logged as "not due for renewal at the CA yet" and asked again 12 h later or at
 the next start. With half of the renewal time gone the box asks with `--force` (ADR-29).
+
+A new certificate is served from the next start on. When the one being served no longer fits (expired, for another
+name, or self-signed beside a name of one's own) the receiver is started again with it as soon as no page is connected
+(`boxnet.serves_unfit`, `supervisor_openwrt.use_certificate`, ADR-30).
 
 ### update — the online update (6e)
 

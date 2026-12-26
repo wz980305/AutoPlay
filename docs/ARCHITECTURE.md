@@ -78,24 +78,24 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
 |---|---|---|---|
 | `checking` | 页面启动 | 黑底 + 小字眉标 | — |
 | `unsupported` | 浏览器检测失败 | 大字标题 + 白话说缺什么（"缺少 H.264 视频解码"）+ 按车型建议 + 折叠的技术详情 | 看详情 |
-| `needs-access` | 没有令牌（页面打开时没能从盒子取到 `receiver-access.json`） | 「未取得盒子的访问许可」+ 检查盒子电源与热点、刷新本页（1.5.0 改写：原文让人去点盒子网页上没有的「在车机打开」） | 刷新 |
-| `connecting-box` | 首次 `connecting` | 转圈 + "正在连接盒子…" + 3 秒后显示已等待秒数 | 刷新 |
-| `box-unreachable` | `closed` 且无画面 >3 秒 | "盒子没有响应" + 清单（通电、热点）+ 已等待 + 次数 | 刷新、盒子网页 |
-| `waiting-iphone` | `hello/session sessionActive:false` | 大状态图标 + "等待 iPhone" + 一句话原因（蓝牙未就绪 / 认证失败 / 正常等待） | 添加 iPhone、设置 |
+| `needs-access` | 没有令牌（页面打开时没能从盒子取到 `receiver-access.json`） | 「无法连接盒子」+ 检查盒子电源与热点。每隔几秒自己再取一次，取到就继续（2026-12-27） | 重新载入 |
+| `connecting-box` | 首次 `connecting` | 「正在连接盒子」 | — |
+| `box-unreachable` | `closed` 且无画面 >3 秒 | 第一分钟写盒子正在启动或者车机尚未连上热点，之后写要检查的事和已等待几分钟（2026-12-27 以前从第 3 秒起就叫人检查） | — |
+| `waiting-iphone` | `hello/session sessionActive:false` | 「等待 iPhone」，下面一行是盒子知道的原因（§4.1 乙），没有可说的就不写 | 连接 iPhone、添加 iPhone、设置 |
 | `starting` | `sessionActive:true`、首帧前 | "iPhone 已连接，正在接收画面…" | — |
 | `renegotiating` | 显示设置变更 / 自动适配 | 上一帧调暗 + "正在按新窗口重新连接 CarPlay（约 5 秒）" | — |
 | `live` | 首帧解码 | 画面；非全屏时一条细状态栏（状态点、夜间标记） | CarPlay |
 | `recovering` | 链路断开（`reset(hold)` / `wake`），前提是断开时屏幕上有画面 | 保留画面 + 40% 遮罩 + 居中常驻「正在重新连接，触控已暂停」，最多 8 秒（只算页面醒着的时间），之后换成「正在重新连接」和要检查的事。2026-12-22 以前每次重试失败都把 8 秒重新算起，盒子不回来就一直压着最后一帧 | 等待 |
 | `paused-by-box` | LagGate 关闸 | 状态栏小标签"画面暂停（车机变慢）" | — |
 | `busy` | 另一个页面在用（需服务端新消息） | "另一块屏幕正在显示 CarPlay" + 接管 | 接管 |
-| `box-restarting` | 等盒子应答的轮询 | "盒子正在重启/更新，页面将自动刷新" + 已等待 | — |
-| `overheating` | 状态通道 thermal | "盒子过热，已降低画质 / 已暂停" | — |
+| `box-restarting` | 盒子断开前说了再见（`bye`） | 「正在升级 AutoPlay」或者「AutoPlay 正在重新启动」，升级 5 分钟、重启 1 分钟后仍没有回来就当作 `box-unreachable`（2026-12-27） | — |
+| `overheating` | 状态文件的 `slowed` | 一条胶囊，说盒子过热、正在降速，10 分钟内只说一次（2026-12-27） | — |
 | `error` | `{title, action, detail}` | 标题 + 动作 ≥22px，64px 按钮，详情折叠 | 重试 / 关闭 |
 | `night`（修饰） | 「夜间模式」此刻的结果（日落到日出 / 跟随系统 / 始终白天 / 始终夜间；1.6.4 以前第一项是定时 18:30–06:30，见 ADR-23） | CarPlay 的深浅色随之切换（`docs/TESLA.md` §5）；1.5.0 起等待画面、设置面板和盒子设置页也分日间、夜间两套颜色（§4.3），画面四周和画面上的提示始终深色 | 设置里切换 |
 
 链路是否还在，看盒子有没有说话：盒子在每条链路上每 0.2 秒发一个 `mark`，有没有 CarPlay 都发。页面在前台、链路开着而 8 秒什么都没收到，就换一条新的（2026-12-22 以前只有显示着 CarPlay 的页面检查，停在 `waiting-iphone` 的页面要等浏览器自己的 TCP 检查，45 秒以上）。`scripts/check-link.mjs` 在真实浏览器里让一台假盒子断电、不回来、又回来，核对这几种情况。
 
-0.1.0 已实现的：`recovering`（保留画面 + 遮罩 + 常驻提示）、`renegotiating`、`live-muted`（整宽底部解锁条，只在 AudioContext 挂起且确实收到页面要播的流时显示）、`connecting-box`/`box-unreachable`/`waiting-iphone`/`starting` 的提示语由 `src/status.ts` 按状态派生（含已等待秒数、盒子失联时隐藏"添加 iPhone"）、`unsupported` 的驾驶者可读双语检测页。还没有的：`busy`、`box-restarting`、`overheating`、`paused-by-box` 的显示，以及从盒子的 `status.json` 派生 `waiting-iphone` 的原因——这是下一步（ROADMAP 第 2–3 周）。`mic-blocked` 在特斯拉专属形态下不存在（不提供麦克风）。
+0.1.0 已实现的：`recovering`（保留画面 + 遮罩 + 常驻提示）、`renegotiating`、`live-muted`（整宽底部解锁条，只在 AudioContext 挂起且确实收到页面要播的流时显示）、`connecting-box`/`box-unreachable`/`waiting-iphone`/`starting` 的提示语由 `src/status.ts` 按状态派生（含已等待秒数、盒子失联时隐藏"添加 iPhone"）、`unsupported` 的驾驶者可读双语检测页。2026-12-27 起有 `box-restarting`、`overheating` 和 `waiting-iphone` 的原因。还没有的：`busy`、`paused-by-box` 的显示。`mic-blocked` 在特斯拉专属形态下不存在（不提供麦克风）。
 
 ### 4.1 甲 开着的页面和盒子的版本（1.6.7）
 
@@ -106,6 +106,16 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
 - 接收端给 `assets/` 以外的页面文件加 `Cache-Control: no-cache`，重新载入拿到的一定是盒子上现在的文件。
 - 日志里是 `ev=12 newer=1`。CarPlay 会话不受影响：新页面要的是同样的画面尺寸。
 
+### 4.1 乙 没有 CarPlay 的时候（2026-12-27，ADR-30）
+
+- 请谁：页面打开、切回、从冻结中醒来或者有人点「连接 iPhone」时发 `{"type":"invite"}`（点的带 `tapped`）。接收端的 `CallRound` 据此开始或者延长一轮，轮流邀请每一部已添加的 iPhone，上次用的先请两次，最后一次触发之后 3 分钟结束。没有页面时只在开机后请上次用的那部。
+- 说什么：接收端每 2 秒看一次 `status.json`（蓝牙、认证文件、过热、升级）和找手机的脚本写的 `phone-presence.json`（已添加的 iPhone 和名字），合成 `BoxNote`，变化时作为 `box` 消息发给每个页面，`hello` 里带着当时的那一份。字段有 `phones`、`step`（`calling`、`joining`）、`phone`（名字）、`why`（`absent`、`refused`、`wifi`、`unpaired`）、`lacks`（`identity`、`identity-unusable`、`bluetooth`、`bluetooth-failed`）、`ended`、`hot`、`update`，没有内容的不写。旧版本的盒子不发，页面和以前一样。页面怎样把它变成标题、一行说明和三行按钮在 `src/waiting.ts`。
+- 断开：盒子设置页写 `/var/run/autoplay/release-request.json`（`release.py`），接收端结束会话，请求有效期间不邀请也不接受。车主断开的没有期限，配对时的有 180 秒。`pairing-request.json` 里给了某部 iPhone 就结束这个请求。
+- 页面先于盒子：`src/keep.ts` 在页面开着 12 秒后登记 `public/sw.js` 并交给它这一页用到的文件。以后打开时先问盒子，2.5 秒没有回答就用留着的那一份。只在有效证书的地址上可用。令牌另外存在 `localStorage`，盒子恢复出厂设置后旧令牌被拒绝（1008），页面自己取新的。
+- 记录：`viewer stats` 里 `ev=11 first=1` 的 `downMs` 是从打开页面到连上盒子的时间，`kept=1` 表示页面由浏览器留着的那一份管着。`ev=18` 是等到了 CarPlay，`ev=19` 是没有等到就离开，两者都带 `waitMs`、`phones` 和 `why`（0 无，1 不在，2 没有接受，3 没有加入热点，4 不再配对，5 缺认证文件，6 认证文件不能用，7 蓝牙正在启动，8 蓝牙没有起来，9 已断开）。
+
+`scripts/check-wait.mjs` 在真实浏览器里对着一台假盒子核对这些，`InvitationsTest` 用真的接收端核对邀请的顺序和页面收到的话。
+
 ### 4.2 盒子状态通道（STATUS-MODEL，已实现）
 
 设置页、LuCI 概览和（下一步）投屏页读同一份状态，而不是各自拼。实现：`box/scripts/onecloud/status_model.py`（`Status`），由 `supervisor_openwrt.py` 填充，只在变化时写到 `/var/run/autoplay/status.json`（tmpfs），设置页在 `/status.json` 转发；`phone` 域的原因词来自 `/var/run/autoplay/receiver.log` 里 bt-bridge 的 `reason=<词>` 行。完整的域、状态、原因词和页面文案见 `box/docs/STATUS-MODEL.md`，这里只给形状：
@@ -115,7 +125,7 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
   "bluetooth":   {"state": "starting|on|failed",                       "reason": "powering|adapter-not-powered|controller-timeout|hci-lost|…", "since": …},
   "wifi":        {"state": "up|waiting",                               "reason": …, "since": …, "ssid": …, "channel": 149, "address": "100.96.0.1"},
   "uplink":      {"state": "online|offline|unknown",                   "reason": …, "since": …},
-  "identity":    {"state": "provided|missing",                         "reason": "files-missing|null", "since": …},
+  "identity":    {"state": "provided|missing|unusable",                "reason": "files-missing|files-unusable|null", "since": …},
   "phone":       {"state": "live|idle|declined|pairing-lost",          "reason": "page-timeout|busy|aborted|timeout|refused|not-paired|auth-failed|…", "since": …, "active": bool},
   "certificate": {"state": "self_signed|issuing|ok|renewing|expiring_soon|expired|failed", "reason": …, "since": …, "not_after": …},
   "update":      {"state": "current|available|installing|failed|check-failed|check-off", "reason": "版本|阶段|信息", "since": …},
@@ -131,7 +141,7 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
 
 投屏页按「夜间模式」算出此刻是日间还是夜间（`receiver/web/src/night.ts` 的 `isNight`），用在三处：告诉 CarPlay（`{type:'night'}`）；给自己的界面换色（`<html data-theme>`；等待画面在脚本运行之前就画出来，所以 `index.html` 头部有几行按同一规则先定好，`check-car.mjs` 把它和 `isNight` 逐种情况对照）；写进去盒子设置页的链接。
 
-- **去**：`http://<盒子>:18080/?night=1|0&from=panel|page[&turn=<秒>]`（`boxPageUrl`）。盒子设置页头部的脚本把这几项记进 `sessionStorage`（一小时内有效；1.6.5 起「日落到日出」带 `turn`，即下一次日落或日出，有它时结果到那一刻为止、之后反过来再管 8 小时，开着的页面到那一刻自己换色）并从地址里去掉，据此设 `data-theme` 和 `data-from`；服务器不读这两个参数。没有它们时（手机直接打开、书签）跟随浏览器的 `prefers-color-scheme`。
+- **去**：`http://<盒子>:18080/?night=1|0&from=panel|page[&turn=<秒>]`（`boxPageUrl`）。盒子设置页头部的脚本把这几项记进 `sessionStorage`（一小时内有效；1.6.5 起「日落到日出」带 `turn`，即下一次日落或日出，有它时结果到那一刻为止、之后反过来再管 8 小时，开着的页面到那一刻自己换色）并从地址里去掉，据此设 `data-theme` 和 `data-from`；服务器不读这两个参数。2026-12-27 起还有 `lang=zh|en`，服务器读它，记进 cookie，按它给中文或者英文的页面（`settings_en.py`）。没有它们时（手机直接打开、书签）跟随浏览器的 `prefers-color-scheme`。
 - **回**：有 `data-from` 时标题栏的按钮是「返回」。从设置面板来的回到 `<投屏页地址>#settings=connection`，投屏页见到这个片段就打开面板的「连接」并把片段去掉（`panelFromHash`），再点「完成」回到 CarPlay；从等待画面来的回到等待画面；直接打开的没有可退回的地方，按钮是「CarPlay 画面」。投屏页地址取这台浏览器来时用的那一个（按请求的 `Host` 在 `entries` 里选）。
 - **颜色**：两边的日间、夜间配色是同一组值，各写在自己的样式表里（`receiver/web/src/style.css`、`box/scripts/onecloud/settings_ui.py`），盒子侧有一个测试逐项比较。
 
@@ -145,7 +155,7 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
 | `/opt/autoplay-bluez/` | 私有 BlueZ 根（装机脚本的 `autoplay` 阶段安装；postinst 从旧路径迁移） | SD 卡 |
 | `/opt/autoplay/identity/offline-mfi/` | **用户自备**的 `identity.pk8` + `certificate.p7b`，不进仓库、不进镜像；出厂重置时要二次确认才删 | SD 卡，root 可读 |
 | `/opt/autoplay/state/` | 配对（`pairings.properties` + `.bak`）、蓝牙密钥、TLS 证书库、`config.json`（接收端保存、启动脚本每次启动重写。`display` 里只放 1.8.0 认识的键，新的设置放顶层，ADR-26 第 4 点）、`phone-ios.properties`、AppCDS、升级日志和包缓存、时钟下限、`diag/`、日志镜像（5MB 尾部，每 60 秒）、`measure/`（测量服务） | SD 卡；每个写入都 fsync + rename |
-| `/var/run/autoplay/` | `status.json`、`receiver.log`、日志环、`measure.csv`、`session` | tmpfs（`harden.sh` 单独挂 64MB） |
+| `/var/run/autoplay/` | `status.json`、`network-status.json`（给 LuCI）、`release-request.json`、`receiver.log`、日志环、`measure.csv`、`session` | tmpfs（`harden.sh` 单独挂 64MB） |
 | `/etc/config/autoplay` | 11 个 uci 键：`enabled, viewer_port, idle_release, dns_provider, duckdns_domain, duckdns_token, own_domain, dnspod_id, dnspod_token, update_check, update_mirror`（1.1.0–1.2.0 的 `audio_route_navigation` 升级时删除） | SD 卡 |
 | `/etc/autoplay/` | `harden.sh` 的配置、回退记录和戳记；`measure.conf` | SD 卡 |
 
