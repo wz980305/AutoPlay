@@ -212,6 +212,21 @@ class OverHttpTests(unittest.TestCase):
         mark = re.search(r'data-now="(\w+)"', self.ask("GET", "/", Cookie=kept)[1]).group(1)
         self.assertEqual(self.ask("GET", "/now")[1], mark)
 
+    def test_the_icon(self):
+        """Neither page named one (ADR-29): every visit asked for /favicon.ico, and a favourite had no picture."""
+        import settings_page
+        _, html = self.ask("GET", "/")
+        self.assertIn("<link rel=icon type=image/png sizes=180x180 href=/icon.png>", html)
+        self.assertEqual(self.ask("GET", "/icon.png")[0].status, 404, "a tree without the page's build")
+        icon = self.page.root / settings_page.ICON
+        icon.parent.mkdir(parents=True)
+        icon.write_bytes(b"png")
+        reply, body = self.ask("GET", "/icon.png")
+        self.assertEqual((reply.status, reply.getheader("Content-Type"), body), (200, "image/png", "png"))
+        copies = {(ROOT / "assets/autoplay-icon.png").read_bytes(), (ROOT.parent / "receiver/web/public/icon.png").read_bytes(),
+                  (ROOT.parent / "receiver/server/src/main/resources/autoplay-icon.png").read_bytes()}
+        self.assertEqual(len(copies), 1, "one picture everywhere (box/scripts/render-autoplay-icon.py)")
+
     def test_what_it_asks_to_have_typed(self):
         _, html = self.ask("GET", "/reset", Accept_Language="en-GB")
         self.assertIn('placeholder="Type “reset”"', html)

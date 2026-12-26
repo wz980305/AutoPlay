@@ -4,7 +4,7 @@ screen: drawn by Chromium at 1024 x 1024 (the SVG's gradients, translucency and 
 Pillow (Lanczos), RGB with no alpha (the icon is full-bleed; iOS rounds its corners). Needs Python's playwright with
 its Chromium, and Pillow. See box/assets/ICON-SOURCE.md.
 
-    python3 box/scripts/render-autoplay-icon.py            # writes box/assets/autoplay-icon.png and the receiver's copy
+    python3 box/scripts/render-autoplay-icon.py            # writes box/assets/autoplay-icon.png and its copies
 """
 import argparse
 import io
@@ -15,7 +15,8 @@ from playwright.sync_api import sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "box/assets/autoplay-icon.svg"
-OUTPUTS = (ROOT / "box/assets/autoplay-icon.png", ROOT / "receiver/server/src/main/resources/autoplay-icon.png")
+OUTPUTS = (ROOT / "box/assets/autoplay-icon.png", ROOT / "receiver/server/src/main/resources/autoplay-icon.png",
+           ROOT / "receiver/web/public/icon.png")   # the last one for the browser: its tab, its favourites
 
 
 def render(svg, size=180):
