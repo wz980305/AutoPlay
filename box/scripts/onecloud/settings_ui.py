@@ -229,6 +229,8 @@ box-shadow:0 8px 30px rgba(0,0,0,.2);animation:rise .3s cubic-bezier(.2,.8,.2,1)
  
 .code{font:600 3.2rem/1.1 -apple-system,"SF Pro Display",system-ui,sans-serif;letter-spacing:.15em;text-align:center;
 font-variant-numeric:tabular-nums;padding:var(--s3) var(--s3) var(--s2);margin:0}
+/* A code to scan (qr.py): dark on white in day and night, as a camera wants it. */
+.qr-cell{display:flex;justify-content:center;padding:var(--s3)} .qr{width:12rem;height:12rem;border-radius:.5rem}
 
 /* Under 760 px, as the panel: the categories in a row above the page, one segmented control (2026-12-13, iOS's: a
    capsule track, the chosen segment raised in it; four separate buttons until then). Phone sizes come last, after
@@ -313,7 +315,10 @@ SCRIPT = ('<script>(function(){var out=document.querySelector("a.done.back");'
           'history.replaceState(null,"",location.pathname+q+location.hash)}'
           # A visit that began in the settings panel goes back to it (the CarPlay page opens the panel at 连接 for this
           # fragment); one that began on the waiting screen, to the page as it is.
-          'if(out&&document.documentElement.getAttribute("data-from")==="panel")out.href=out.href.split("#")[0]+"#settings=connection";'
+          'var from=document.documentElement.getAttribute("data-from");if(out&&from==="panel")out.href=out.href.split("#")[0]+"#settings=connection";'
+          # Something that is of no use in a car's browser has another page there (data-car). A phone that came through
+          # the CarPlay page is no car.
+          'if(from&&innerWidth>480)document.querySelectorAll("[data-car]").forEach(function(a){a.href=a.getAttribute("data-car")});'
           'document.addEventListener("toggle",function(e){var d=e.target;if(!d.open||d.tagName!=="DETAILS")return;'
           'var r=d.getBoundingClientRect();if(r.bottom<=innerHeight)return;'
           'd.scrollIntoView({block:r.height>innerHeight?"start":"end",behavior:matchMedia("(prefers-reduced-motion: reduce)").matches?"auto":"smooth"})},true);'

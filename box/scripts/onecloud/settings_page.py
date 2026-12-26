@@ -23,6 +23,7 @@ import urllib.parse
 
 import factory_reset
 import own_domain
+import qr
 from pairing_window import PairingWindow, WINDOW_LIMIT_SECONDS
 import settings_en
 import settings_ui as ui
@@ -194,6 +195,8 @@ class SettingsPage:
                                       {"Content-Disposition": 'attachment; filename="autoplay-diag.txt"'})
                 if self.path == "/status.json":
                     return self._send(200, json.dumps(page.status(), ensure_ascii=False), "application/json")
+                if self.path.split("?")[0] == "/diag":
+                    return self._page(200, page.render_diag())
                 if self.path.split("?")[0] == "/reset":
                     return self._page(200, page.render_reset(self.path.partition("?")[2]))
                 if self.path.split("?")[0] == "/now":   # an open page asks whether it still shows what is (ui.FOLLOW)
@@ -723,7 +726,7 @@ class SettingsPage:
             f'<div class=cell>{ui.tile("orange" if slowed else "gray", "heat")}<span class=main><b>盒子温度</b>'
             + ("<span>过热，正在降速</span>" if slowed else "") + f'</span><span class=value>{hottest} °C</span></div>')
         # 下载诊断记录 does something, it opens no page: its name in the tint, no chevron (2026-12-13).
-        advanced = (heat + f'<a class="cell act" href="/diag.txt">{ui.tile("gray", "doc")}<span class=main><b>下载诊断记录</b></span>'
+        advanced = (heat + f'<a class="cell act" href="/diag.txt" data-car="/diag">{ui.tile("gray", "doc")}<span class=main><b>下载诊断记录</b></span>'
                     f'</a><a class=cell href="/reset">{ui.tile("red", "reset")}<span class=main>'
                     '<b>恢复出厂设置</b></span><span class=chev></span></a>')
         updates, update_foot = self.update_block(nonce, message if placed and at == "update" else "")
@@ -771,6 +774,18 @@ class SettingsPage:
                 + '</form>')
         message = urllib.parse.parse_qs(query).get("m", [""])[0]   # what the reset could not do, as a capsule (1.6.2)
         return ui.page("恢复出厂设置", ui.flow(body), done=("取消", "/#more"), capsule=ui.capsule(message))
+
+    def render_diag(self):
+        """Where 「下载诊断记录」 leads in the car (settings_ui.SCRIPT, data-car; 2026-12-27): a car's browser has nowhere to
+        put a file, and whoever sends the record along does so from their iPhone, which is on the hotspot. Its address as
+        a code to scan, and the file itself for a browser that can."""
+        address = (self.status().get("home") or "").rstrip("/") + "/diag.txt"
+        picture = qr.svg(address, "二维码") if address.startswith("http") else ""
+        scan = ui.group("用手机扫码下载", f'<div class=qr-cell>{picture}</div>'
+                        f'<div class=cell>{ui.tile("gray", "phone")}<span class=main><b>{ui.url(address)}</b></span></div>',
+                        "手机需连接 AutoPlay 热点。") if picture else ""
+        return ui.page("下载诊断记录", ui.flow(scan + ui.group("", '<a class="cell action" href="/diag.txt">下载到此设备</a>')),
+                       done=ui.back("/#more"))
 
     @staticmethod
     def render_refused():

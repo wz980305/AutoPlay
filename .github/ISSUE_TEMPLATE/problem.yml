@@ -1,0 +1,46 @@
+name: 问题反馈 / Report a problem
+description: AutoPlay 用起来哪里不对 / Something doesn't work as it should
+body:
+  - type: markdown
+    attributes:
+      value: |
+        先看一眼安装使用说明里的「[出问题时](https://github.com/wz980305/AutoPlay/tree/main/交付资料)」，画面上的每句话是什么意思、该做什么都在那张表里。
+
+        诊断记录最能说明问题。打开「AutoPlay 设置」的「高级」，点「下载诊断记录」，在车机上点会出现二维码，用连着 AutoPlay 热点的 iPhone 扫码下载。里面没有热点名、密码和完整的设备地址，贴出来之前请先看一遍。
+
+        The diagnostics say the most. Open AutoPlay settings, go to Advanced and tap Download diagnostics. In the car it shows a code to scan with the iPhone, which has to be on the AutoPlay hotspot. The file holds no hotspot name, no password and no full device address, but please read it before posting.
+  - type: textarea
+    id: what
+    attributes:
+      label: 发生了什么 / What happened
+      description: 当时在做什么，画面上写着什么，大约几点 / What you were doing, what the screen said, and at about what time
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 诊断记录 / Diagnostics
+      description: 把 autoplay-diag.txt 拖到这里 / Drop autoplay-diag.txt here
+  - type: input
+    id: version
+    attributes:
+      label: AutoPlay 版本 / AutoPlay version
+      description: 「AutoPlay 设置」的「更新」里写着 / Shown under Updates in AutoPlay settings
+    validations:
+      required: true
+  - type: input
+    id: car
+    attributes:
+      label: 车型、车机和车辆软件版本 / Car, its computer and its software version
+      placeholder: Model 3 2022, AMD, 2026.44
+  - type: input
+    id: phone
+    attributes:
+      label: iPhone 型号和 iOS 版本 / iPhone model and iOS version
+      placeholder: iPhone 15 Pro, iOS 27.2
+  - type: markdown
+    attributes:
+      value: |
+        域名凭证和认证文件不要贴出来。本项目不提供 CarPlay 认证文件，也不讨论它的来源。
+
+        Never post domain credentials or identity files. This project doesn't provide CarPlay identity files and doesn't discuss where to get them.

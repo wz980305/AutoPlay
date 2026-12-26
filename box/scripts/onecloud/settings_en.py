@@ -85,7 +85,8 @@ TEXT = {
     "发布文件校验清单的签名不对": "The release’s checksums weren’t signed correctly", "新版本未能正常启动": "The new version didn’t start properly",
     "安装软件包时出错": "Installing the packages failed", "未通过运行检查": "The check of the running version failed", "设置页没有应答": "The settings page didn’t answer",
     # Advanced and the reset
-    "盒子温度": "Box temperature", "过热，正在降速": "Hot, running slower", "下载诊断记录": "Download diagnostics", "恢复出厂设置": "Factory reset",
+    "盒子温度": "Box temperature", "过热，正在降速": "Hot, running slower", "下载诊断记录": "Download diagnostics", "用手机扫码下载": "Scan with a phone to download", "二维码": "QR code",
+    "手机需连接 AutoPlay 热点。": "The phone has to be on the AutoPlay hotspot.", "下载到此设备": "Download to this device", "恢复出厂设置": "Factory reset",
     "会被删除": "This will be deleted", "已添加的 iPhone": "Added iPhones", "证书与密钥": "Certificates and keys", "设置与记录": "Settings and records",
     "确认": "Confirm", "同时删除认证文件": "Delete identity files too",
     "输入「重置」": f"Type “{RESET_CONFIRMATION}”", "输入「删除认证文件」": f"Type “{IDENTITY_CONFIRMATION}”",

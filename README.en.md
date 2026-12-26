@@ -58,8 +58,8 @@ If the command line isn't your thing, give the [AI install guide](交付资料/A
 
 There are three pages you'll use.
 
-- `https://<your domain>/` is the **viewer**, the page the car opens. Waiting, connecting and reconnecting are written on the page. Once the picture is up, the 「AutoPlay」 icon on the CarPlay home screen opens the settings panel, and so does the 「AutoPlay」 row on the waiting screen.
-- `http://100.96.0.1:18080/` is the **AutoPlay settings** page (「AutoPlay 设置」), which you can also reach from the panel's 「连接」 (connection) page. It has four categories on the left. *iPhone* shows how the hotspot, the box and the iPhone are connected, and it is where you add or remove iPhones. *网络* (network) has the AutoPlay hotspot, the addresses the car opens and the certificate's expiry. *更新* (update) checks for and installs new versions. *高级* (advanced) shows the box's temperature and has the diagnostics download and a factory reset. Opened from the panel, the ‹ at the top left takes you back. The page works without JavaScript.
+- `https://<your domain>/` is the **viewer**, the page the car opens. Waiting, connecting and reconnecting are written on the page. While there is no CarPlay, it says which iPhone the box is calling and what kept it from connecting. Once the picture is up, the AutoPlay icon on the CarPlay home screen opens the settings panel, and so does the AutoPlay row on the waiting screen.
+- `http://100.96.0.1:18080/` is the **AutoPlay settings** page, which you can also reach from the panel's Connection page. It has four categories on the left. *iPhone* shows how the hotspot, the box and the iPhone are connected, and it is where you add, switch and remove iPhones and disconnect CarPlay. *Network* has the AutoPlay hotspot, the addresses the car opens and the certificate's expiry. *Updates* checks for and installs new versions. *Advanced* shows the box's temperature and has the diagnostics download and a factory reset. Opened from the panel, the ‹ at the top left takes you back. The page is in the language of the panel, or in the browser's own when you open it directly, and it works without JavaScript.
 - `http://100.96.0.1/` is **LuCI**. AutoPlay under Services has four tabs, which are Network, iPhone, Custom domain and Program update.
 
 The box checks GitHub once a day for a new signed release (`docs/RELEASE.md`). Before upgrading, it downloads the current version's packages as a way back and backs up pairings, certificate and settings, and it rolls back by itself if the new version doesn't start. CarPlay is off for about a minute during an upgrade. A box still on a version before 1.3.1 needs one update by hand, because only the newer versions carry the project's own public key, and after that no computer is needed. Pairings, certificates and identity files stay under `/opt/autoplay/`.
@@ -113,7 +113,7 @@ The fuller architecture is in `docs/ARCHITECTURE.md`, the reasons behind each de
 
 ## Where things stand
 
-The combination tested in a car is a 2022 Model 3 (AMD MCU), an iPhone 15 Pro on iOS 27.2 and an F50 running OpenWrt 25.12. Version 1.0.0 first ran in that car on 2026-11-02, with its certificate issued over a Chinese SIM through the DNSPod route. The most recent drive was about two hours on 2026-12-05 with 1.7.1. CarPlay was ready about 42 seconds after the box powered on, the picture came up 5 seconds after the iPhone was invited, all three connections worked, and there were no errors or crashes.
+The combination tested in a car is a 2022 Model 3 (AMD MCU), an iPhone 15 Pro on iOS 27.2 and an F50 running OpenWrt 25.12. Version 1.0.0 first ran in that car on 2026-11-02, with its certificate issued over a Chinese SIM through the DNSPod route. On a drive of about two hours on 2026-12-05 with 1.7.1, CarPlay was ready about 42 seconds after the box powered on, the picture came up 5 seconds after the iPhone was invited, and all three connections worked. The two most recent drives were on 2026-12-13 with 1.8.0, for 3 hours and 16 minutes, and on 2026-12-20 with 1.8.1, about 100 minutes in two parts. About four stutters could be seen on the latter, each shorter than half a second. The versions after 1.8.1 haven't been used in a car yet.
 
 These still need checking in the car:
 
@@ -141,7 +141,7 @@ Other known issues that haven't been dealt with are listed at the end of each re
 
 Stars, issues and pull requests are all welcome.
 
-- If something goes wrong, open an [issue](https://github.com/wz980305/AutoPlay/issues) with your car and its MCU, your iPhone model and iOS version, and the AutoPlay version, and attach the diagnostic record from the 高级 (advanced) category of 「AutoPlay 设置」. Since 1.7.2 it leaves out Bluetooth addresses and the hotspot's name, but please read it through before posting anyway, and never post domain credentials or identity files.
+- If something goes wrong, open an [issue](https://github.com/wz980305/AutoPlay/issues/new/choose) with your car and its MCU, your iPhone model and iOS version, and the AutoPlay version, and attach the diagnostics from the Advanced category of AutoPlay settings. In the car, that row shows a code to scan with the iPhone. Since 1.7.2 it leaves out Bluetooth addresses and the hotspot's name, but please read it through before posting anyway, and never post domain credentials or identity files.
 - If you want to change the code, read the reasons behind each decision in `docs/DECISIONS.md` first, run the tests as `docs/TEST.md` describes, and then open a pull request.
 - If you find it useful, a star helps other Tesla owners find it.
 

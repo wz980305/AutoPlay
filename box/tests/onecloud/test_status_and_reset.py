@@ -255,6 +255,19 @@ class PageBannerTests(unittest.TestCase):
         self.assertIsNone(now(self.page.render("")))
         self.assertIsNone(now(self.page.render_reset()))
 
+    def test_the_diagnostics_have_a_way_out_of_the_car(self):
+        """The car's browser has nowhere to put a file: there the row leads to a code for the iPhone beside it."""
+        status = dict(self.status.snapshot(), home="http://100.96.0.1:18080/")
+        self.page.status = lambda: status
+        self.assertIn('<a class="cell act" href="/diag.txt" data-car="/diag">', self.page.render(""))
+        html = self.page.render_diag()
+        self.assertIn("<h1>下载诊断记录</h1>", html)
+        self.assertIn("<svg class=qr ", html)
+        self.assertIn("http://100.96.0.1:18080<wbr>/diag.txt" if "<wbr>/diag.txt" in html else "http://100.96.0.1:18080/diag.txt", html)
+        self.assertIn('<a class="cell action" href="/diag.txt">下载到此设备</a>', html)
+        self.page.status = lambda: {}   # no address yet: the file alone
+        self.assertNotIn("<svg class=qr ", self.page.render_diag())
+
     def test_without_a_name_of_its_own_the_page_says_why_the_car_warns(self):
         status = dict(self.status.snapshot(), own_name=None, home="http://100.96.0.1:18080/")
         self.page.status = lambda: status
@@ -694,7 +707,7 @@ console.log(JSON.stringify({before, after: attrs['data-theme'], from: attrs['dat
         self.assertIn(":root[data-from] .done.back{display:inline-flex}", ui.CSS)
         self.assertIn(".done.back,:root[data-from] .done.fwd{display:none}", ui.CSS)
         self.assertIn('document.querySelector("a.done.back")', ui.SCRIPT)
-        self.assertIn('getAttribute("data-from")==="panel")out.href=out.href.split("#")[0]+"#settings=connection"', ui.SCRIPT)
+        self.assertIn('from==="panel")out.href=out.href.split("#")[0]+"#settings=connection"', ui.SCRIPT)
         # Both sets of colours: the handed-over theme wins, the browser's preference decides without one.
         self.assertIn(":root{" + ui.LIGHT, ui.CSS)
         self.assertIn("@media (prefers-color-scheme:dark){:root:not([data-theme=light]){" + ui.DARK + "}}", ui.CSS)
