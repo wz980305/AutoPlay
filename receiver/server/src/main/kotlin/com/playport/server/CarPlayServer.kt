@@ -497,6 +497,7 @@ class CarPlayServer(
             bootCalls++
             wireless = WirelessBootstrap(this).also { it.start() }
         }
+        runCatching { tell() }   // the page is served from here on: the first greeting already says what the box waits for
         startSupervisor()
     }
 

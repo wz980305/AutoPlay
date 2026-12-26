@@ -6,7 +6,7 @@ supervisor, the receiver on the box's Java with its flags and start-up archive, 
 page, the Tesla's rules in the kernel, the diagnostics. Stand-ins are the Bluetooth controller with BlueZ
 (board_stand_in.py), the router's uci, ubus, iw, logread and dnsmasq (scripts below), and a throwaway accessory
 identity. In the "car" an iPhone and the page (receiver/server LabDrive.kt) take the invitation, join, bring CarPlay
-up, get a picture, touch it, and change the size once.
+up, get a picture, touch it, change the size once, end CarPlay on the box's own page and ask for it again.
 
 A lab run, NOT a test on an F50, an iPhone or a Tesla: how long a real controller, a real iPhone and a real Wi-Fi take
 is made up here. What the box adds to that is measured, and that every part of it meets the next one.
@@ -16,7 +16,8 @@ is made up here. What the box adds to that is measured, and that every part of i
     sudo python3 box/tests/lab/box_lab.py BUNDLE.tar       # a built program bundle, as the release workflow runs it
 
 Root, unshare, ip, nft, dbus-daemon, openssl, a Java 21 JDK (jlink); for this tree also dbus-next (pip). Starts the box twice,
-as a car does by cutting the power in between. Prints the timeline and ends with 0 when everything happened, in time.
+as a car does by cutting the power in between, and a third time without its identity files, which are put in place while
+it runs (2026-12-27). Prints the timeline and ends with 0 when everything happened, in time.
 
 It exists because no test ran the parts together. Its first run found two things no other had: the receiver was started
 twice at every start of a box without a name of its own, and Bluetooth lay there switched off for six seconds.
@@ -113,11 +114,15 @@ esac
     return tools
 
 
-def namespace_box(lab):
-    """In the box's namespaces: the cable, a /sys and a /run of its own, then the supervisor with the lab's paths."""
-    cable("br-lan", BOX)
-    subprocess.run(["mount", "-t", "sysfs", "sysfs", "/sys"], check=True)
-    subprocess.run(["mount", "-t", "tmpfs", "tmpfs", str(Path("/var/run").resolve())], check=True)
+def namespace_box(lab, again=False):
+    """In the box's namespaces: the cable, a /sys and a /run of its own, then the supervisor with the lab's paths. again:
+    the supervisor has started itself anew, in the place of the process it was."""
+    if not again:
+        cable("br-lan", BOX)
+        subprocess.run(["mount", "-t", "sysfs", "sysfs", "/sys"], check=True)
+        subprocess.run(["mount", "-t", "tmpfs", "tmpfs", str(Path("/var/run").resolve())], check=True)
+    execv = os.execv
+    os.execv = lambda *_: execv(sys.executable, [sys.executable, str(Path(__file__).resolve()), "--box-again", str(lab)])
     root = lab / "root"
     sys.path.insert(0, str(root))
     import supervisor_openwrt as supervisor
@@ -150,15 +155,16 @@ def car_command(*args):
             ":".join(map(str, [*classes, RECEIVER / "server/build/install/server/lib/*"])), "com.playport.server.LabDrive", *map(str, args)]
 
 
-def namespace_car(lab, began):
+def namespace_car(lab, began, *more):
     cable("wlan0", CAR)
     mac = json.loads(subprocess.run(["ip", "-j", "link", "show", "wlan0"], capture_output=True, text=True).stdout)[0]["address"]
-    argv = car_command(lab, began, mac, JOINING)
+    argv = car_command(lab, began, mac, JOINING, *more)
     os.execvp(argv[0], argv)
 
 
-def start(lab, env):
+def start(lab, env, *more):
     """One start of the box, as after power-on, and one drive. Returns (what happened when, the logs, the car's exit code)."""
+    seen = []
     for name in ("joined", "bluetooth.sock"):
         (lab / name).unlink(missing_ok=True)
     began = time.monotonic()
@@ -166,19 +172,26 @@ def start(lab, env):
     me = [sys.executable, str(Path(__file__).resolve())]
     box = subprocess.Popen(["unshare", "-n", "-m", *me, "--box", str(lab)], env=env, stdout=subprocess.DEVNULL,
                            stderr=(lab / "box.err").open("w"), start_new_session=True)
-    car = subprocess.Popen(["unshare", "-n", *me, "--car", str(lab), str(began)], env=env, stdout=subprocess.PIPE, text=True,
+    car = subprocess.Popen(["unshare", "-n", *me, "--car", str(lab), str(began), *more], env=env, stdout=subprocess.PIPE, text=True,
                            start_new_session=True)
     try:
         time.sleep(0.5)   # both are in their namespaces before the cable is handed over
         subprocess.run(["ip", "link", "add", "br-lan", "type", "veth", "peer", "name", "wlan0"], check=True)
         subprocess.run(["ip", "link", "set", "br-lan", "netns", str(box.pid)], check=True)
         subprocess.run(["ip", "link", "set", "wlan0", "netns", str(car.pid)], check=True)
+        run = Path(f"/proc/{box.pid}/root") / str(Path("/var/run").resolve())[1:] / "autoplay"   # the box's own /run
+        while not seen and time.monotonic() - began < WIFI_UP:   # what LuCI reads, while the Wi-Fi is not up yet
+            try:
+                seen += [(time.monotonic() - began, "lab: LuCI is told why there is no hotspot yet")] \
+                    if "尚未就绪" in json.loads((run / "network-status.json").read_text())["warning"] else []
+            except (OSError, ValueError):
+                pass
+            time.sleep(0.1)
         try:
             driven = car.communicate(timeout=90)[0]
         except subprocess.TimeoutExpired:
             os.killpg(car.pid, signal.SIGKILL)
             driven = car.communicate()[0] + "\n90.00 failed: gave up after 90 s\n"
-        run = Path(f"/proc/{box.pid}/root") / str(Path("/var/run").resolve())[1:] / "autoplay"   # the box's own /run
         logs = {name: (run / f"{name}.log").read_text(errors="replace") if (run / f"{name}.log").exists() else ""
                 for name in ("supervisor", "receiver", "bluetooth")}
     finally:
@@ -194,12 +207,13 @@ def start(lab, env):
     events = [(float(at) - began, f"box: {what}") for log in ("supervisor", "receiver")
               for at, what in re.findall(r"^boot ([\d.]+)s (.*)$", logs[log], re.M)]
     events += [(float(at) - began, f"lab: {what}") for at, what in re.findall(r"^lab ([\d.]+)s (.*)$", logs["bluetooth"], re.M)]
-    events += [(float(at), f"car: {what}") for at, what in re.findall(r"^([\d.]+) (.*)$", driven, re.M)]
+    events += seen + [(float(at), f"car: {what}") for at, what in re.findall(r"^([\d.]+) (.*)$", driven, re.M)]
     return sorted(events), logs, car.returncode
 
 
-def judge(events, logs, code, lab):
-    """What is wrong with one start: [] when all of it happened, in time, and the record says it."""
+def judge(events, logs, code, lab, identity=True):
+    """What is wrong with one start: [] when all of it happened, in time, and the record says it. identity: whether the
+    files were there from the start."""
     wrong = []
 
     def at(what, nth=0):
@@ -216,12 +230,21 @@ def judge(events, logs, code, lab):
     if code:
         wrong.append(f"the car's side ended with {code}")
     # The generous side of what the lab shows (0.1, 3.3, 0.9 and 2 s), for a slow machine.
-    within(1.5, "adapter there", "Bluetooth powered")
-    within(10, "adapter there", "car: live")
+    at("LuCI is told why there is no hotspot yet")
+    if identity:
+        within(1.5, "adapter there", "Bluetooth powered")
+        within(10, "adapter there", "car: live")
+    else:
+        within(15, "Wi-Fi up", "car: told that the identity is missing")
+        within(30, "car: identity put in place", "car: live")
     within(3, "car: live", "car: picture on the page")
     within(6, "car: another size", "car: live", nth=1)
     at("car: picture at the new size")
+    within(6, "car: asked for it again", "car: live", nth=2)
+    at("car: picture again")
     for line in logs["supervisor"].splitlines():
+        if not identity and line.startswith("restarting") and "MFi identity added" in line:
+            continue
         if line.startswith(("receiver relaunch", "receiver exited", "bluetooth helper exited", "restarting")):
             wrong.append(f"started again without a reason: {line}")
     for name, log in logs.items():
@@ -263,19 +286,21 @@ def main(bundle):
                         "--channel", "36", "--hotspot", str(lab / "prime.json"), "--java", java(lab),
                         "--no-wireless", "--prime-cds"], env=env, check=True)
         wrong, certificates = [], set()
-        for number in (1, 2):
-            print(f"\n== start {number}", flush=True)
-            events, logs, code = start(lab, env)
+        for number in (1, 2, 3):
+            print(f"\n== start {number}" + (", without the identity files at first" if number == 3 else ""), flush=True)
+            if number == 3:
+                (root / "identity/offline-mfi").rename(lab / "identity-away")
+            events, logs, code = start(lab, env, *(["without-identity"] if number == 3 else []))
             print("".join(f"{when:7.2f}  {what}\n" for when, what in events), end="")
-            found = judge(events, logs, code, lab)
+            found = judge(events, logs, code, lab, identity=number != 3)
             if (lab / "certificate.der").exists():
                 certificates.add((lab / "certificate.der").read_bytes())
             wrong += [f"start {number}: {text}" for text in found]
             if found:
                 print("".join(f"--- {name}.log\n{log[-6000:]}\n" for name, log in logs.items()), (lab / "box.err").read_text()[-3000:])
         if len(certificates) != 1:
-            wrong.append(f"{len(certificates)} certificates in two starts: the browser is warned again at every one")
-        print("\n" + ("\n".join(wrong) if wrong else "the box did everything, twice"))
+            wrong.append(f"{len(certificates)} certificates in three starts: the browser is warned again at every one")
+        print("\n" + ("\n".join(wrong) if wrong else "the box did everything, three times"))
         return 1 if wrong else 0
     finally:
         shutil.rmtree(lab, ignore_errors=True)
@@ -284,7 +309,9 @@ def main(bundle):
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--box"]:
         namespace_box(Path(sys.argv[2]))
+    elif sys.argv[1:2] == ["--box-again"]:
+        namespace_box(Path(sys.argv[2]), again=True)
     elif sys.argv[1:2] == ["--car"]:
-        namespace_car(Path(sys.argv[2]), sys.argv[3])
+        namespace_car(Path(sys.argv[2]), *sys.argv[3:])
     else:
         sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else None))

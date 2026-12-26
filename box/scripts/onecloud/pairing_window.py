@@ -243,14 +243,17 @@ async def remove_device(root, phone):
 
 async def paired_devices(root):
     sys.path.insert(0, str(root / 'linux-bt-bridge/deps'))
-    from dbus_next import BusType
+    from dbus_next import BusType, Message, MessageType
     from dbus_next.aio import MessageBus
     bus = await MessageBus(bus_type=BusType.SYSTEM).connect()
     try:
-        node = await bus.introspect('org.bluez', '/')
-        manager = bus.get_proxy_object('org.bluez', '/', node).get_interface('org.freedesktop.DBus.ObjectManager')
+        # Asked at every look of an open page (settings_ui.FOLLOW): the one call, without asking BlueZ first what it has.
+        reply = await bus.call(Message(destination='org.bluez', path='/', interface='org.freedesktop.DBus.ObjectManager',
+                                       member='GetManagedObjects'))
+        if reply.message_type == MessageType.ERROR:
+            raise RuntimeError(reply.error_name)
         result = {}
-        for interfaces in (await manager.call_get_managed_objects()).values():
+        for interfaces in reply.body[0].values():
             props = interfaces.get('org.bluez.Device1', {})
             if props.get('Paired') and props['Paired'].value and not (props.get('Blocked') and props['Blocked'].value):
                 address = props['Address'].value.upper()
