@@ -38,11 +38,11 @@
 在自己电脑上做同样的事（需要 JDK 21、Node、Docker、`gh`）：
 
 ```sh
-sh box/scripts/release.sh 1.8.4                       # 只构建到 out/release-1.8.4，不发布
-AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.4 --publish
-sh box/scripts/release.sh 1.8.4 out/release-1.8.4 --check-built     # 已经构建好的：只核对，不签名、不发布，不需要私钥
-# 已经构建好的（例如 Actions 里下载的 artifact，解到 out/release-1.8.4）：只核对、签名、发布，不再构建
-AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.4 out/release-1.8.4 --publish-built
+sh box/scripts/release.sh 1.8.5                       # 只构建到 out/release-1.8.5，不发布
+AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.5 --publish
+sh box/scripts/release.sh 1.8.5 out/release-1.8.5 --check-built     # 已经构建好的：只核对，不签名、不发布，不需要私钥
+# 已经构建好的（例如 Actions 里下载的 artifact，解到 out/release-1.8.5）：只核对、签名、发布，不再构建
+AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.5 out/release-1.8.5 --publish-built
 ```
 
 ## 四、盒子那边发生什么
@@ -56,7 +56,7 @@ AUTOPLAY_RELEASE_KEY_FILE=~/autoplay-release.key sh box/scripts/release.sh 1.8.4
 5. 安装；接收程序在约 4 分钟内应答且蓝牙上电才算成功，否则装回原来的版本。apk 安装本身出错时立即装回，页面写「安装软件包时出错」，没通过运行检查时写「新版本未能正常启动」（1.7.2）；
 6. 全程写 `state/update-journal.json`，中途断电下次开机接着收尾或回退（本次开机里正在进行的不动，1.7.2）；每一步 apk 的完整输出在 `state/update-apk.log`，每一步和结果（出错时带 apk 的原话）也记进诊断记录（`"event":"update"`）。
 
-CarPlay 在用时不升级；升级约 1 分钟断开 CarPlay；升级不碰 `/opt/autoplay/{state,identity}`。
+CarPlay 在用时先问一句（1.8.5 起，以前是拒绝），安装时断开约 1 分钟，完成后自动恢复；升级不碰 `/opt/autoplay/{state,identity}`。
 
 ## 五、第一次接上这条链（一次性）
 
@@ -68,7 +68,7 @@ ssh root@100.96.0.1 'cd /tmp/autoplay-upgrade && apk update && apk add --upgrade
     autoplay-jre-*_$(cat /etc/apk/arch).apk autoplay-[0-9]*.apk luci-app-autoplay-*.apk luci-i18n-autoplay-zh-cn-*.apk'
 ```
 
-之后的 1.3.2、1.4.0、1.4.1、1.4.2、1.4.3、1.5.0、1.5.1、1.5.2、1.5.3、1.6.0、1.6.1、1.6.2、1.6.3、1.6.4、1.6.5、1.6.6、1.6.7、1.6.8、1.6.9、1.6.10、1.7.0、1.7.1、1.7.2、1.8.0、1.8.1、1.8.2、1.8.3、1.8.4……都在设置页点一下。`apk` 的包签名（`--allow-untrusted`）仍未做：安全性由清单里的哈希和清单的签名保证，这是 WP9 剩下的一项。
+之后的 1.3.2、1.4.0、1.4.1、1.4.2、1.4.3、1.5.0、1.5.1、1.5.2、1.5.3、1.6.0、1.6.1、1.6.2、1.6.3、1.6.4、1.6.5、1.6.6、1.6.7、1.6.8、1.6.9、1.6.10、1.7.0、1.7.1、1.7.2、1.8.0、1.8.1、1.8.2、1.8.3、1.8.4、1.8.5……都在设置页点一下。`apk` 的包签名（`--allow-untrusted`）仍未做：安全性由清单里的哈希和清单的签名保证，这是 WP9 剩下的一项。
 
 ## 六、常见问题
 
