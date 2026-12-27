@@ -284,11 +284,11 @@ class PageBannerTests(unittest.TestCase):
         self.page.status = lambda: {}   # no address yet: the file alone
         self.assertNotIn("<svg class=qr ", self.page.render_diag())
 
-    def test_without_a_name_of_its_own_the_page_says_why_the_car_warns(self):
+    def test_without_a_name_of_its_own_the_page_says_what_one_changes(self):
         status = dict(self.status.snapshot(), own_name=None, home="http://100.96.0.1:18080/")
         self.page.status = lambda: status
         html = self.page.render("")
-        self.assertIn("车机打开 CarPlay 画面时会提示不安全，设置自定义域名后不再提示。", html)
+        self.assertIn("<b>尚未设置</b><span>设置后，车机不再提示不安全。</span>", html)
         self.assertIn('href="http://100.96.0.1/cgi-bin/luci/admin/services/autoplay"', html)
 
     def test_box_node_follows_bluetooth_and_receiver(self):

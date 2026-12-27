@@ -129,18 +129,20 @@ class PairingTests(unittest.TestCase):
 
     def test_a_search_without_an_iphone_says_what_it_waits_for_and_how_it_ended(self):
         self.window.process=Mock();self.window.process.poll.return_value=None
-        stay='请在要添加的 iPhone 上打开「设置 → 蓝牙」，并停留在该页面。'
+        stay='请让 iPhone 停留在「设置 → 蓝牙」。'
         for state,said in (({'phase':'waiting','found':[],'waited':5},False),({'phase':'waiting','found':[],'waited':12},True),
                            ({'phase':'waiting','found':[{'address':'02:00:00:00:00:02','name':'B'}],'waited':90},False),
                            ({'phase':'waiting','found':[],'waited':90,'error':'iPhone 未确认配对：再点一次它的名称。'},False)):
             save_json(self.window.status_file,state)
-            self.assertEqual(stay in self.page.render(''),said,state)
+            page=self.page.render('')
+            self.assertEqual('尚未找到，'+stay in page,said,state);self.assertEqual(stay in page,said,state)
         # The end: until 1.8.4 the page went back to the list of iPhones without a word.
         self.window.process.poll.return_value=0
         save_json(self.window.status_file,{'phase':'nothing','at':int(time.time())})
         page=self.page.render('')
         for part in ('<h1>添加 iPhone</h1>','没有找到 iPhone',stay,'value=start>重新搜索','value=cancel>取消'):
             self.assertIn(part,page)
+        self.assertNotIn('尚未找到',page,'the row says it')
         self.assertNotIn('http-equiv=refresh',page)
         self.page.apply('/pair',{'action':'cancel','nonce':self.window.nonce})
         self.assertIn('<h1>AutoPlay 设置</h1>',self.page.render(''))

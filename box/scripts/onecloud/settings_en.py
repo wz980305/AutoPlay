@@ -36,7 +36,8 @@ TEXT = {
     # Adding one
     "附近的 iPhone": "iPhones nearby", "正在寻找附近的 iPhone…": "Looking for iPhones nearby…", "没有找到 iPhone": "No iPhone found",
     "重新搜索": "Search again", "重新配对": "Pair again", "配对": "Pair", "正在打开配对…": "Getting ready to pair…", "正在完成配对…": "Finishing pairing…",
-    "请在要添加的 iPhone 上打开「设置 → 蓝牙」，并停留在该页面。": "On the iPhone you want to add, open Settings, then Bluetooth, and stay on that screen.",
+    "尚未找到，请让 iPhone 停留在「设置 → 蓝牙」。": "None found yet. Keep the iPhone on Settings, Bluetooth.",
+    "请让 iPhone 停留在「设置 → 蓝牙」。": "Keep the iPhone on Settings, Bluetooth.",
     "断开并添加": "Disconnect and add", "添加时会断开 CarPlay。": "CarPlay disconnects while you add an iPhone.",
     "配对已取消或超时": "Pairing was cancelled or timed out", "请再点一次 iPhone 的名称。": "Tap the iPhone’s name again.",
     "iPhone 未确认配对": "The iPhone didn’t confirm", "请让 iPhone 停留在「设置 → 蓝牙」，再点一次它的名称。":
@@ -51,8 +52,7 @@ TEXT = {
     "网络请在 OpenWrt 后台设置。": "Networks are set up in OpenWrt.",
     # Network
     "名称": "Name", "在 OpenWrt 后台设置": "Set up in OpenWrt", "在车机浏览器打开": "Open in the car’s browser", "自定义域名": "Custom domain",
-    "尚未设置": "Not set up", "车机打开 CarPlay 画面时会提示不安全，设置自定义域名后不再提示。":
-        "The car warns that the CarPlay page isn’t secure. With a custom domain it no longer does.",
+    "尚未设置": "Not set up", "设置后，车机不再提示不安全。": "A custom domain stops the car’s security warning.",
     "证书": "Certificate", "正在申请证书，通常需要几分钟": "The certificate is being requested. This usually takes a few minutes",
     "正在续签证书": "The certificate is being renewed", "等待申请证书：盒子联网后自动开始": "The certificate is requested once the box is online",
     "已保留原域名记录": "The domain’s old record was kept", "特斯拉无法打开当前地址，已保留原域名记录": "A Tesla can’t open this address, so the domain’s old record was kept",
