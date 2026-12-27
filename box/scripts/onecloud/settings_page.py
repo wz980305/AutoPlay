@@ -499,9 +499,10 @@ class SettingsPage:
         name = self.status().get("own_name")
         if not name:
             # Set up in LuCI, and this page never mentioned it until it was: an owner who had passed over it in the
-            # install guide was not told why the car warns of the page (review 2026-12-27).
+            # install guide was not told what the car's warning comes from (review 2026-12-27). One short line, the
+            # owner's choice: what changes once there is one.
             return (f'<a class=cell href="{escape(self.luci("/cgi-bin/luci/admin/services/autoplay"))}">{ui.tile("gray", "globe")}'
-                    '<span class=main><b>尚未设置</b><span>车机打开 CarPlay 画面时会提示不安全，设置自定义域名后不再提示。</span></span>'
+                    '<span class=main><b>尚未设置</b><span>设置后，车机不再提示不安全。</span></span>'
                     '<span class=chev></span></a>')
         line = own_domain.message(self.state, name)
         valid = re.fullmatch(r"证书有效期至 (\d{4}-\d\d-\d\d)", line)

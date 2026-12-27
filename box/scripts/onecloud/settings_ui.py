@@ -637,7 +637,9 @@ def phone_rows(devices, active, last, nonce, joining=None):
 
 # How long the search shows nothing but itself before it says what the iPhone has to do for it.
 SEARCH_ALONE = 12
-STAY = "请在要添加的 iPhone 上打开「设置 → 蓝牙」，并停留在该页面。"
+NOT_YET = "尚未找到，请让 iPhone 停留在「设置 → 蓝牙」。"
+# At the end the row itself says that nobody was found.
+STAY = "请让 iPhone 停留在「设置 → 蓝牙」。"
 
 
 def pairing_panel(pair, nonce):
@@ -652,8 +654,9 @@ def pairing_panel(pair, nonce):
     do the task or how long it takes - only the rows (the steps live in the install guide).
 
     2026-12-27: a search that comes to nothing is no longer silent. It ran beside an iPhone whose Bluetooth page was not
-    open for three minutes and then went away without a word; now it says after SEARCH_ALONE seconds what it is waiting
-    for, and at its end that it found nobody, with the button to begin again. Nobody who finds their iPhone sees a line.
+    open for three minutes and then went away without a word; now it says after SEARCH_ALONE seconds that it has found
+    nobody yet and what it is waiting for, and at its end that it found nobody, with the button to begin again. One short
+    line each, the result first (the owner's choice). Nobody who finds their iPhone sees a line.
     """
     phase = pair.get("phase", "closed")
     if phase == "confirm":
@@ -677,7 +680,7 @@ def pairing_panel(pair, nonce):
         listed = bool(found)
         found = found or '<div class="cell empty" aria-busy=true><span class=spin></span><span class=main><b>正在寻找附近的 iPhone…</b></span></div>'
         error = banner(pair["error"], "bad") if pair.get("error") else ""
-        foot = STAY if not listed and not error and pair.get("waited", 0) >= SEARCH_ALONE else ""
+        foot = NOT_YET if not listed and not error and pair.get("waited", 0) >= SEARCH_ALONE else ""
         return f'{error}{group("附近的 iPhone", found, foot, busy=listed)}', True
     if phase == "nothing":
         return (group("附近的 iPhone", '<div class="cell empty"><span class=main><b>没有找到 iPhone</b></span></div>', STAY)
