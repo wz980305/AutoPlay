@@ -1,6 +1,6 @@
 # AutoPlay 安装使用说明
 
-适用于刷成 mu300-linux OpenWrt 25.12 的中兴 F50（型号 MU300，内核 5.4）。这份说明写的是 1.8.4，每一版改了什么见[变更记录](../CHANGELOG.md)。
+适用于刷成 mu300-linux OpenWrt 25.12 的中兴 F50（型号 MU300，内核 5.4）。这份说明写的是 1.8.5，每一版改了什么见[变更记录](../CHANGELOG.md)。
 
 不熟悉命令行时，把同一目录里的 [AI 安装说明](AI安装说明.md)交给一个 AI 助手，它会按下面的步骤一步一步带你装。已经装好 1.3.1 或更新版本的盒子，升级不用看这份说明，在「AutoPlay 设置」的「更新」里点「立即升级」即可。
 
@@ -26,7 +26,7 @@
 
 打开 [Releases 页](https://github.com/wz980305/AutoPlay/releases/latest)，在一个空文件夹里放好这 5 个文件。
 
-- `autoplay-1.8.4-r1.apk`
+- `autoplay-1.8.5-r1.apk`
 - `autoplay-jre-*_<架构>.apk`，F50 一般是 `aarch64_generic`，在盒子上运行 `cat /etc/apk/arch` 可以看到
 - `luci-app-autoplay-*.apk`
 - `luci-i18n-autoplay-zh-cn-*.apk`
@@ -35,7 +35,7 @@
 浏览器下载返回 502 时，在 macOS 或 Linux 的终端里进入这个文件夹，改走 GitHub 的 API。
 
 ```sh
-TAG=v1.8.4
+TAG=v1.8.5
 curl -s https://api.github.com/repos/wz980305/AutoPlay/releases/tags/$TAG \
   | python3 -c 'import json,sys; [print(a["url"], a["name"]) for a in json.load(sys.stdin)["assets"]]' \
   | grep -E ' (autoplay-[0-9].*|luci-.*|autoplay-jre-.*_aarch64_generic\.apk|SHA256SUMS)$' \
@@ -256,4 +256,4 @@ apk del luci-i18n-autoplay-zh-cn luci-app-autoplay autoplay autoplay-jre
 
 ## 九、自己编译
 
-需要 JDK 21、Node 22 和 Docker。`sh box/scripts/release.sh 1.8.4` 和 GitHub Actions 里跑的是同一条，产物在 `out/release-1.8.4/`。分步的做法和每一步的产物见 [BUILD](../docs/BUILD.md)。
+需要 JDK 21、Node 22 和 Docker。`sh box/scripts/release.sh 1.8.5` 和 GitHub Actions 里跑的是同一条，产物在 `out/release-1.8.5/`。分步的做法和每一步的产物见 [BUILD](../docs/BUILD.md)。
