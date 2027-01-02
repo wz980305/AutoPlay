@@ -108,7 +108,7 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
 
 ### 4.1 乙 没有 CarPlay 的时候（2026-12-27，ADR-30）
 
-- 请谁：页面打开、切回、从冻结中醒来或者有人点「连接 iPhone」时发 `{"type":"invite"}`（点的带 `tapped`）。接收端的 `CallRound` 据此开始或者延长一轮，轮流邀请每一部已添加的 iPhone，上次用的先请两次，最后一次触发之后 3 分钟结束。没有页面时只在开机后请上次用的那部。
+- 请谁：页面打开、切回、从冻结中醒来或者有人点「连接 iPhone」时发 `{"type":"invite"}`（点的带 `tapped`）。接收端的 `CallRound` 据此开始或者延长一轮，轮流邀请每一部已添加的 iPhone，上次用的先请两次，最后一次触发之后 3 分钟结束。没有页面时只在开机后请上次用的那部。会话因为没有页面被放开以后，离开热点满 2 分钟又回来的 iPhone 被请一次（`ReturnWatch`，1.8.6，ADR-31 第 1 点），页面打开时 CarPlay 已经连着。
 - 说什么：接收端每 2 秒看一次 `status.json`（蓝牙、认证文件、过热、升级）和找手机的脚本写的 `phone-presence.json`（已添加的 iPhone 和名字），合成 `BoxNote`，变化时作为 `box` 消息发给每个页面，`hello` 里带着当时的那一份。字段有 `phones`、`step`（`calling`、`joining`）、`phone`（名字）、`why`（`absent`、`refused`、`wifi`、`unpaired`）、`lacks`（`identity`、`identity-unusable`、`bluetooth`、`bluetooth-failed`）、`ended`、`hot`、`update`，没有内容的不写。旧版本的盒子不发，页面和以前一样。页面怎样把它变成标题、一行说明和三行按钮在 `src/waiting.ts`。
 - 断开：盒子设置页写 `/var/run/autoplay/release-request.json`（`release.py`），接收端结束会话，请求有效期间不邀请也不接受。车主断开的没有期限，配对时的有 180 秒。`pairing-request.json` 里给了某部 iPhone 就结束这个请求。
 - 页面先于盒子：`src/keep.ts` 在页面开着 12 秒后登记 `public/sw.js` 并交给它这一页用到的文件。以后打开时先问盒子，2.5 秒没有回答就用留着的那一份。只在有效证书的地址上可用。令牌另外存在 `localStorage`，盒子恢复出厂设置后旧令牌被拒绝（1008），页面自己取新的。
@@ -154,7 +154,7 @@ F50 不解码、不转码，只解密、重封装、再加密。每帧在 JVM �
 | `/opt/autoplay/` | 程序（`supervisor_openwrt.py` 等、`playport/lib`、`playport/web/dist`）、`autoplay` 包解开的程序包；postinst 把 `/opt/dashplay/{state,identity}` 搬过来 | SD 卡根分区（只读根是长期目标） |
 | `/opt/autoplay-bluez/` | 私有 BlueZ 根（装机脚本的 `autoplay` 阶段安装；postinst 从旧路径迁移） | SD 卡 |
 | `/opt/autoplay/identity/offline-mfi/` | **用户自备**的 `identity.pk8` + `certificate.p7b`，不进仓库、不进镜像；出厂重置时要二次确认才删 | SD 卡，root 可读 |
-| `/opt/autoplay/state/` | 配对（`pairings.properties` + `.bak`）、蓝牙密钥、TLS 证书库、`config.json`（接收端保存、启动脚本每次启动重写。`display` 里只放 1.8.0 认识的键，新的设置放顶层，ADR-26 第 4 点）、`phone-ios.properties`、AppCDS、升级日志和包缓存、时钟下限、`diag/`、日志镜像（5MB 尾部，每 60 秒）、`measure/`（测量服务） | SD 卡；每个写入都 fsync + rename |
+| `/opt/autoplay/state/` | 配对（`pairings.properties` + `.bak`）、蓝牙密钥、TLS 证书库、`config.json`（接收端保存、启动脚本每次启动重写。`display` 里只放 1.8.0 认识的键，新的设置放顶层，ADR-26 第 4 点）、`phone-ios.properties`、AppCDS、升级日志和包缓存、时钟下限、`diag/`（诊断记录，采样和事件各两个文件，ADR-31 第 3 点）、日志镜像（5MB 尾部，每 60 秒）、`measure/`（测量服务） | SD 卡；每个写入都 fsync + rename |
 | `/var/run/autoplay/` | `status.json`、`network-status.json`（给 LuCI）、`release-request.json`、`receiver.log`、日志环、`measure.csv`、`session` | tmpfs（`harden.sh` 单独挂 64MB） |
 | `/etc/config/autoplay` | 11 个 uci 键：`enabled, viewer_port, idle_release, dns_provider, duckdns_domain, duckdns_token, own_domain, dnspod_id, dnspod_token, update_check, update_mirror`（1.1.0–1.2.0 的 `audio_route_navigation` 升级时删除） | SD 卡 |
 | `/etc/autoplay/` | `harden.sh` 的配置、回退记录和戳记；`measure.conf` | SD 卡 |

@@ -152,7 +152,7 @@ uci set autoplay.main.dnspod_token=<DNSPod API Token>
 
 ### 画面和颜色
 
-「AutoPlay」面板的「显示」里，「CarPlay 内容大小」有大、标准、小三档，「小」最接近 iPhone 打开 Smart Display Zoom 之后的样子。「常用」里的「夜间模式」默认是「日落到日出」，和 iPhone 的自动外观同时切换。没有页面在看画面 5 分钟后，盒子会结束 CarPlay，iPhone 不再发送画面，再打开页面就会回来。
+「AutoPlay」面板的「显示」里，「CarPlay 内容大小」有大、标准、小三档，「小」最接近 iPhone 打开 Smart Display Zoom 之后的样子。「常用」里的「夜间模式」默认是「日落到日出」，和 iPhone 的自动外观同时切换。没有页面在看画面 5 分钟后，盒子会结束 CarPlay，iPhone 不再发送画面，再打开页面就会回来。停车时盒子一直通着电的车上，带着 iPhone 离开两分钟以上再回来，盒子会先请它一次，打开页面时画面已经在了。
 
 ### 使用车辆定位
 
