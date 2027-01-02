@@ -43,6 +43,19 @@ class BoxFilesTest {
         assertNull("not known yet", lacks("provided", "unknown"))
     }
 
+    @Test fun theWifiAddressesOfTheAddedIPhones() {
+        assertEquals(emptySet<String>(), files.wifiAddresses())
+        // As phone-presence.py writes them: per network, twelve digits. One that was deleted is not looked for, and one
+        // that has not used CarPlay on the box yet has none.
+        write("phone-presence.json", """{"paired":["$a","$b"],"last_phone":"$a","phones":{
+            |"$a":{"networks":{"100.96.0.0/24":{"ip":"100.96.0.150","mac":"0200000000A1"},"192.168.8.0/24":{"ip":"192.168.8.20","mac":"02:00:00:00:00:a2"}},"controller":"x"},
+            |"$b":{},
+            |"$c":{"networks":{"100.96.0.0/24":{"ip":"100.96.0.151","mac":"0200000000c1"}}}}}""".trimMargin())
+        assertEquals(setOf("02:00:00:00:00:a1", "02:00:00:00:00:a2"), files.wifiAddresses())
+        write("phone-presence.json", """{"paired":["$a"],"phones":{"$a":{"networks":{"n":{"mac":"not one"}}}}}""")
+        assertEquals(emptySet<String>(), files.wifiAddresses())
+    }
+
     @Test fun heatAndUpdates() {
         write("status.json", """{"system":{"state":"ok","temp_c":71},"slowed":true,"update":{"state":"available","reason":"1.8.5"}}""")
         assertEquals(BoxNote(hot = true, update = "available"), files.status())

@@ -80,6 +80,20 @@ internal class BoxFiles(status: Path?, presence: Path?, release: Path?, private 
             .map { Phone(it, names?.get(it).text()?.takeIf { name -> name.isNotBlank() && name != it } ?: "iPhone") }
     }
 
+    /** The Wi-Fi addresses the added iPhones have had on the box's networks, as the access point lists its stations
+     *  (lower case, with colons). The phone helper learns them from each session; one it has not seen yet has none. */
+    fun wifiAddresses(): Set<String> {
+        val state = presenceFile.read() ?: return emptySet()
+        val paired = (state["paired"] as? JsonArray)?.mapNotNull { it.text() }?.toSet() ?: return emptySet()
+        val phones = state["phones"] as? JsonObject ?: return emptySet()
+        return phones.filterKeys { it in paired }.values.flatMap { phone ->
+            ((phone as? JsonObject)?.get("networks") as? JsonObject)?.values.orEmpty().mapNotNull { network ->
+                (network as? JsonObject)?.get("mac").text()?.lowercase()?.replace(":", "")
+                    ?.takeIf { it.matches(WIFI_ADDRESS) }?.chunked(2)?.joinToString(":")
+            }
+        }.toSet()
+    }
+
     /** What the box's own page asked for: CarPlay over, and nobody invited until [untilMs] (null: until asked for). */
     data class Release(val id: String, val untilMs: Long?)
 
@@ -118,6 +132,8 @@ internal class BoxFiles(status: Path?, presence: Path?, release: Path?, private 
     }
 
     companion object {
+        private val WIFI_ADDRESS = Regex("[0-9a-f]{12}")
+
         private fun kernelBootId(): String =
             runCatching { Files.readString(Path.of("/proc/sys/kernel/random/boot_id")).trim() }.getOrDefault("")
 
