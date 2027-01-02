@@ -107,7 +107,33 @@ assert.equal(aspectChanged({width:1280,height:720},{width:1920,height:720}),true
   const held=(t,sentMs,afterHold=false)=>{clock=t;timed.arrivals.clear();timed.pushFrame({data:new Uint8Array([1]),keyframe:afterHold,sentUs:sentMs*1000,afterHold});};
   held(11_000,1_100);held(11_020,1_120);held(11_420,1_520,true);held(11_440,1_540);
   assert.deepEqual(timed.takeStalls(),{stalls:1,stallMaxMs:400,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,
-    stallsPhone:0,stallsLink:1,stallPhoneMs:0,stallLinkMs:400,linkMaxMs:400},'frames held back by the box: the link\'s side');
+    stallsPhone:0,stallsLink:1,stallPhoneMs:0,stallLinkMs:400,linkMaxMs:400,holes:1,holeMaxMs:160,holesLink:0},
+    'frames held back by the box: the link\'s side (and the 160 ms before them, which the box\'s times have too, is a hole of the iPhone\'s)');
+  // Holes (1.8.6): gaps of 125 to 250 ms in a flowing stream, too short for a freeze and long enough to see, in which
+  // frames were made and came late. The drive of 2026-12-28 had one every 10.5 s and the page's report did not count
+  // them. Frames every 28 ms (36 a second); one gap of 170 ms that the box's send times have too (the iPhone's side),
+  // one of 140 ms that they do not have (the way to the page), one of 110 ms (too short), one of 180 ms in which the
+  // iPhone had nothing new to show (the box says so on the next frame: none), and one of 180 ms with a still screen
+  // after it (motion ending).
+  { const holes=new VideoPlayer({getContext(){return null;}},()=>{},()=>{},()=>{});
+    holes.state={usesDescription:false,timestampUs:0,frameIntervalUs:16667,decoder:{decode(){},decodeQueueSize:0}};
+    let at=20_000,sent=5_000;
+    const frame=(gap,boxGap=gap,flags={})=>{at+=gap;sent+=boxGap;clock=at;holes.arrivals.clear();holes.pushFrame({data:new Uint8Array([1]),keyframe:false,sentUs:sent*1000,...flags});};
+    for(let i=0;i<4;i++)frame(28);
+    frame(170);for(let i=0;i<4;i++)frame(28);
+    frame(140,28);for(let i=0;i<4;i++)frame(28);
+    frame(110);for(let i=0;i<4;i++)frame(28);
+    frame(180,180,{afterPause:true});for(let i=0;i<4;i++)frame(28);
+    frame(180);frame(1000);frame(1000);
+    const told=holes.takeStalls();
+    assert.deepEqual([told.stalls,told.holes,told.holeMaxMs,told.holesLink],[0,2,170,1],
+      'two holes, one on each side, and no freeze; the iPhone\'s own pause, a gap under 125 ms and motion that ends are none');
+    for(let i=0;i<6;i++)frame(28);
+    assert.equal('holes' in holes.takeStalls(),false,'a report without holes does not mention them');
+    // A hole is no freeze and a freeze is no hole: 260 ms counts once, as a freeze.
+    frame(260);for(let i=0;i<3;i++)frame(28);
+    const long=holes.takeStalls();
+    assert.deepEqual([long.stalls,'holes' in long],[1,false],'a freeze is not counted as a hole as well'); }
   // 1.8.2: what is no freeze of the stream is counted apart. The drives of 2026-12-20 counted 169 freezes where about
   // four were seen: nearly all the iPhone's own pauses (a still screen, or one that changes once a second), and three
   // the car's browser stopping this page (22.7 s, 3 s, 5 min). A lone frame between two cases keeps the gap before
@@ -132,8 +158,8 @@ assert.equal(aspectChanged({width:1280,height:720},{width:1920,height:720}),true
   frame(paused,34_000,14_000);paused.pageTick(34_500);paused.pageTick(35_500);
   frame(paused,36_000,16_000);frame(paused,36_020,16_020);frame(paused,58_700,38_700,{afterHold:true});frame(paused,58_720,38_720);  // frames first
   paused.pageTick(58_800,23_300);
-  assert.deepEqual(paused.takeStalls(),{stalls:0,stallMaxMs:0,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,linkMaxMs:22680,
-    pauses:0,pauseMaxMs:0,stopped:2,stoppedMaxMs:22680},'a page the browser stopped: no freeze');
+  assert.deepEqual(paused.takeStalls(),{stalls:0,stallMaxMs:0,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,linkMaxMs:0,
+    pauses:0,pauseMaxMs:0,stopped:2,stoppedMaxMs:22680},'a page the browser stopped: no freeze, and no delay of the link either (1.8.6)');
   frame(paused,59_300,39_300);paused.pageTick(59_800);
   frame(paused,60_000,40_000);frame(paused,60_020,40_020);frame(paused,61_020,40_040);frame(paused,61_040,40_060);
   assert.deepEqual(paused.takeStalls(),{stalls:1,stallMaxMs:1000,slowFrames:0,paintMaxMs:0,skipped:0,caughtUp:0,

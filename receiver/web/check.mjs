@@ -77,6 +77,8 @@ listeners.get('pointerup')(pointer(1, 0, 0));
 listeners.get('pointercancel')(pointer(2, 0, 0, 'pointercancel'));
 flush();
 assert.ok(messages.pop().contacts.every(c => !c.down), 'Release every contact, including cancelled touches');
+// 1.8.6: the report counts every finger put down (a third one that is not taken is none), and starts anew each time.
+assert.deepEqual([controller.takeDowns(), controller.takeDowns()], [2, 0], 'every accepted touch is counted once');
 messages.length = 0;
 // A complete quick click may happen before the next animation frame; a lift within MIN_PRESS_MS of the down is
 // reported MIN_PRESS_MS after the down (a down and an up in the same instant read as nothing on the phone).
