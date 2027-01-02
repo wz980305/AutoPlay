@@ -195,7 +195,7 @@ class SettingsPage:
                 if self.path == "/diag.txt":
                     header = {"event": "download", "wall": round(time.time()), "uptime": round(time.monotonic(), 1),
                               "version": update.bundled_version(Path(__file__).resolve().parent)}
-                    return self._send(200, diagnostics.DiagLog(page.state / "diag").text(header), "text/plain; charset=utf-8",
+                    return self._send(200, diagnostics.DiagLog(page.state / "diag").download(header), "text/plain; charset=utf-8",
                                       {"Content-Disposition": 'attachment; filename="autoplay-diag.txt"'})
                 if self.path == "/icon.png":   # the same file the CarPlay page has: the tab, a favourite, a phone's home screen
                     try:

@@ -193,6 +193,186 @@ class DiagLogTests(unittest.TestCase):
         self.assertEqual(json.loads(lines[1]), {'uptime': 5})
         self.assertEqual(log.text(), '{"uptime":5}\n')
 
+    # 1.8.6: the record keeps every start. The samples hold about three hours of driving and the record of 2026-12-28
+    # began 14 minutes into its boot, so how that start had gone was not in it.
+
+    def events(self, marks=False):
+        return [json.loads(line) for name in ('events.1.jsonl', 'events.jsonl') if (self.dir / name).exists()
+                for line in (self.dir / name).read_text().splitlines() if marks or line != diagnostics.ROTATED]
+
+    def test_a_download_reaches_back_past_the_samples(self):
+        log = diagnostics.DiagLog(self.dir, max_bytes=400)
+        log.append({'event': 'start', 'uptime': 30.0, 'version': '1.8.6'})
+        log.story(43.1, ['41000 [main] INFO server - CarPlay is live',
+                         '41100 [ws] INFO viewer - viewer stats client=1 sentFrames=9 fps=36'],
+                  ['boot 29.30s supervisor start'])
+        for n in range(40):   # the samples of a drive push the start out of their two files
+            log.append({'uptime': 50.0 + n * 10, 'pad': 'x' * 40})
+        log.append({'event': 'wifi', 'change': 'leave', 'uptime': 460.0, 'peer': 'b7:52'})
+        log.append({'uptime': 470.0})
+        samples = log.text().splitlines()
+        self.assertTrue((self.dir / 'diag.1.jsonl').exists())
+        self.assertFalse(any('"start"' in line for line in samples), 'the start is no longer among the samples')
+
+        lines = [json.loads(line) for line in log.download({'event': 'download', 'version': '1.8.6'}).splitlines()]
+        self.assertEqual(lines[0], {'event': 'download', 'version': '1.8.6', 'earlier': 2})
+        self.assertEqual(lines[1], {'event': 'start', 'uptime': 30.0, 'version': '1.8.6'})
+        self.assertEqual(lines[2], {'event': 'lines', 'uptime': 43.1, 'supervisor': ['boot 29.30s supervisor start'],
+                                    'log': ['41000 [main] INFO server - CarPlay is live']},
+                         'the lines that tell of the start, without the page\'s report')
+        self.assertEqual(lines[3:], [json.loads(line) for line in samples], 'then the samples as they are')
+        self.assertEqual(sum(1 for line in lines if line.get('event') == 'wifi'), 1,
+                         'an event that is among the samples is not there twice')
+        self.assertEqual(log.text(), ''.join(line + '\n' for line in samples), 'reading changes nothing')
+        self.assertEqual((self.dir / 'events.jsonl').stat().st_mode & 0o777, 0o600)
+        # The events file keeps everything it was given, with a mark wherever the samples began a new file.
+        kept = self.events(marks=True)
+        self.assertEqual([e['event'] for e in kept if e['event'] != 'rotated'], ['start', 'lines', 'wifi'])
+        marks = [index for index, e in enumerate(kept) if e['event'] == 'rotated']
+        self.assertGreaterEqual(len(marks), 2)
+        self.assertGreater(next(index for index, e in enumerate(kept) if e['event'] == 'wifi'), marks[-2],
+                           'the leave is of the samples\' own time: after the last mark but one')
+
+        # Nothing older than the samples: the download is the header and the samples. That holds after one new file
+        # as well (the first file is still there), and for a box that comes from 1.8.5 with samples and no events file.
+        fresh = diagnostics.DiagLog(Path(self.tmp.name) / 'fresh', max_bytes=100)
+        fresh.append({'event': 'start', 'uptime': 30.0})
+        fresh.story(31.0, ['31000 [main] INFO server - CarPlay is live'])
+        fresh.append({'uptime': 40.0})
+        whole = [{'event': 'download', 'earlier': 0}, {'event': 'start', 'uptime': 30.0}, {'uptime': 40.0}]
+        self.assertEqual([json.loads(line) for line in fresh.download({'event': 'download'}).splitlines()], whole)
+        for n in range(2):
+            fresh.append({'uptime': 50.0 + n, 'pad': 'x' * 60})
+        self.assertTrue((Path(self.tmp.name) / 'fresh' / 'diag.1.jsonl').exists())
+        lines = [json.loads(line) for line in fresh.download({'event': 'download'}).splitlines()]
+        self.assertEqual(lines[:3], whole)
+        self.assertEqual(len(lines), 5)
+        # No record at all yet.
+        self.assertEqual(diagnostics.DiagLog(Path(self.tmp.name) / 'none').download({'event': 'download'}),
+                         '{"event":"download","earlier":0}\n')
+
+    def test_what_comes_round_by_the_clock_stays_out_of_the_events_file(self):
+        log = diagnostics.DiagLog(self.dir)
+        log.append({'uptime': 1.0, 'event': 'tesla_check', 'host': 'connectivity', 'path': '/', 'reply': 204})
+        log.append({'event': 'update', 'uptime': 2.0, 'phase': 'done'})
+        told = ['9 [ws] INFO viewer - viewer stats client=1 sentFrames=3 ev=16 firstFrameMs=4660',
+                '9 [main] INFO server - car location: the iPhone asked for it',
+                '9 [main] INFO server - no viewer for 300 s: CarPlay released until a page opens or the iPhone comes back',
+                '9 [main] INFO server - an iPhone is back on the box\'s Wi-Fi after 14 min away: inviting it ahead of the page']
+        round_the_clock = ['9 [ws] INFO viewer - viewer stats client=1 sentFrames=3 fps=36 touches=1',
+                           '9 [a] INFO xcertplay-usb - Receive: video packets=168 frames=172 at60=40 at30=120 at20=8 slower=4',
+                           '9 [a] INFO xcertplay-usb - Receive: audio packets=250',
+                           '9 [a] INFO x - resource ownership mainAudio=iPhone',
+                           '9 [a] INFO x - audio duckAudio', '9 [a] INFO x - audio unduckAudio',
+                           '9 [a] INFO x - CarPlay app states phone=0',
+                           '9 [a] INFO x - car location: last fix 40 s ago']
+        self.assertEqual(diagnostics.keep(told + round_the_clock), told + round_the_clock, 'the samples keep them all')
+        log.story(3.0, round_the_clock[:2] + told + round_the_clock[2:])
+        self.assertEqual(self.events(), [{'event': 'update', 'uptime': 2.0, 'phase': 'done'},
+                                         {'event': 'lines', 'uptime': 3.0, 'log': told}])
+        log.story(4.0, round_the_clock)
+        self.assertEqual(len(self.events()), 2, 'a sample with nothing but the usual writes no line')
+        self.assertEqual(len(log.text().splitlines()), 2, 'and the samples\' files have the two events alone')
+
+    def test_a_flood_cannot_push_the_starts_out(self):
+        clock = [0.0]
+        log = diagnostics.DiagLog(self.dir, budget=diagnostics.Budget(burst=5, every=30, clock=lambda: clock[0]))
+        log.append({'event': 'start', 'uptime': 1.0})
+        for n in range(20):
+            log.story(10.0 + n, [f'{n} [x] WARN y - failed {n} a', f'{n} [x] WARN y - failed {n} b'],
+                      [f'receiver relaunch {n}'])
+        log.append({'event': 'wifi', 'change': 'leave', 'uptime': 31.0})
+        log.append({'event': 'start', 'uptime': 2.0})
+        events = self.events()
+        self.assertEqual([e['event'] for e in events], ['start', 'lines', 'lines', 'start'],
+                         'five lines, and a start whatever the budget')
+        self.assertEqual(events[1], {'event': 'lines', 'uptime': 10.0, 'supervisor': ['receiver relaunch 0'],
+                                     'log': ['0 [x] WARN y - failed 0 a', '0 [x] WARN y - failed 0 b']})
+        self.assertEqual(events[2], {'event': 'lines', 'uptime': 11.0, 'supervisor': ['receiver relaunch 1'],
+                                     'log': ['1 [x] WARN y - failed 1 a'], 'left_out': 1})
+        self.assertEqual(sum(1 for line in log.text().splitlines() if '"wifi"' in line), 1,
+                         'the samples\' files take every event')
+        clock[0] = 61.0   # two more lines by now
+        log.story(70.0, ['a', 'b', 'c'], ['d'])
+        self.assertEqual(self.events()[-1], {'event': 'lines', 'uptime': 70.0, 'supervisor': ['d'], 'log': ['a'],
+                                             'left_out': 18 * 3 + 1 + 2})
+        clock[0] = 100_000.0   # a long quiet time fills the budget and no more than that
+        self.assertEqual(log.budget.take(1000), 5)
+
+    def test_a_box_with_nobody_connected_writes_one_sample_in_five_minutes(self):
+        class Platform:
+            ap_interface = None
+            def boot_id(self): return 'abcdef0123'
+            def diagnostics(self): return {'temp_c': 41.0}
+        receiver = Path(self.tmp.name) / 'receiver.log'
+        receiver.write_text('')
+        program = Path(self.tmp.name) / 'p'; program.mkdir()
+        stopped, log, connected = threading.Event(), diagnostics.DiagLog(self.dir), {'n': 0}
+        samples = lambda: [r for r in map(json.loads, log.text().splitlines()) if 'event' not in r]
+
+        def rounds(looks, more):
+            seen = looks.call_count
+            for _ in range(500):
+                if looks.call_count >= seen + more:
+                    break
+                stopped.wait(0.01)
+            self.assertGreaterEqual(looks.call_count, seen + more)
+
+        with patch('diagnostics.ping_targets', return_value={'phone': '192.0.2.150'}) as looks, \
+                patch('diagnostics.ping_stats', return_value={'avg': 1.0}), \
+                patch('diagnostics.tcp_stats', side_effect=lambda address: dict(connected)), \
+                patch('diagnostics.StationEvents.look'):
+            diagnostics.start(stopped, log, receiver, Platform(), {'mode': 'ap'}, interval=0.02,
+                              state=Path(self.tmp.name), program=program, quiet_every=3600)
+            rounds(looks, 9)
+            quiet = samples()
+            self.assertEqual(len(quiet), 1, 'the first look, and then none for an hour')
+            self.assertNotIn('skipped', quiet[0])
+            connected['n'] = 2   # CarPlay connects: a sample every round again
+            rounds(looks, 4)
+            busy = samples()
+            self.assertGreaterEqual(len(busy), 1 + 3)
+            self.assertGreaterEqual(busy[1]['skipped'], 7, 'and the first of them says how many were not written')
+            self.assertEqual(busy[1]['tcp'], {'n': 2})
+            self.assertNotIn('skipped', busy[2])
+            connected['n'] = 0   # and leaves: one sample of the box at rest, then none
+            rounds(looks, 2)
+            before = len(samples())
+            rounds(looks, 8)
+            after = samples()
+            self.assertLessEqual(len(after) - before, 1)
+            self.assertEqual(after[-1]['tcp'], {'n': 0})
+            # A line of the receiver is never held back, and what it tells of is in the events file at once.
+            with receiver.open('a') as out:
+                out.write('52000 [main] INFO server - wireless bootstrap accepted by the iPhone\n'
+                          '52010 [a] INFO xcertplay-usb - Receive: video packets=3 frames=3\n')
+            rounds(looks, 3)
+            stopped.set()
+        last = [r for r in samples() if r.get('log')]
+        self.assertEqual(len(last), 1)
+        self.assertEqual(len(last[0]['log']), 2)
+        self.assertGreaterEqual(last[0]['skipped'], 5)
+        told = [e for e in self.events() if e['event'] == 'lines']
+        self.assertEqual([e['log'] for e in told], [['52000 [main] INFO server - wireless bootstrap accepted by the iPhone']])
+        self.assertEqual(told[0]['uptime'], last[0]['uptime'])
+        self.assertEqual(self.events()[0]['event'], 'start')
+
+    def test_without_a_look_at_who_is_connected_every_sample_is_written(self):
+        # state=None: the box has not looked (no addresses to ask the tables for), so nothing is held back.
+        class Platform:
+            def boot_id(self): return 'abcdef0123'
+            def diagnostics(self): return {}
+        stopped, log = threading.Event(), diagnostics.DiagLog(self.dir)
+        program = Path(self.tmp.name) / 'p'; program.mkdir()
+        diagnostics.start(stopped, log, Path(self.tmp.name) / 'none.log', Platform(), {'mode': 'sta'}, interval=0.02,
+                          program=program, quiet_every=3600)
+        for _ in range(300):
+            if len(log.text().splitlines()) >= 6:
+                break
+            stopped.wait(0.02)
+        stopped.set()
+        self.assertGreaterEqual(len(log.text().splitlines()), 6)
+
     def test_what_the_car_can_reach_is_said_when_it_changes(self):
         class Platform:
             def boot_id(self): return 'abcdef0123'

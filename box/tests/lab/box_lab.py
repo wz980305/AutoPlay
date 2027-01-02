@@ -251,14 +251,24 @@ def judge(events, logs, code, lab, identity=True):
         for line in log.splitlines():
             if re.search(r"Traceback|^fatal|Exception in thread|OutOfMemory", line):
                 wrong.append(f"{name}.log: {line[:160]}")
-    # The record the owner sends along says how the start went, and nothing about who and where.
+    # The record the owner sends along says how the start went, and nothing about who and where. So does the events
+    # file, which still has the start when a drive's samples have pushed it out of theirs (1.8.6), and it has none of
+    # what comes round by the clock.
     record = (lab / "root/state/diag/diag.jsonl").read_text()
+    events = (lab / "root/state/diag/events.jsonl").read_text()
     for wanted in ("supervisor start", "Bluetooth powered", "accepted by the iPhone", "set up in"):
         if wanted not in record:
             wrong.append(f"not in the diagnostics: {wanted!r}")
+        if wanted not in events:
+            wrong.append(f"not in the diagnostics' events: {wanted!r}")
+    if not events.startswith('{"event":"start"'):
+        wrong.append(f"the events do not begin with the start: {events[:60]!r}")
+    for periodic in ("Receive: video", "sentFrames="):
+        if periodic in record and periodic in "".join(line for line in events.splitlines() if " ev=" not in line):
+            wrong.append(f"in the diagnostics' events: {periodic!r}")
     token = (lab / "root/state/receiver/browser-token").read_text().strip()
     for secret in (WIFI_NAME, WIFI_PASSWORD, token, PHONE.lower(), PHONE):
-        if secret in record or (secret not in (WIFI_NAME, PHONE) and secret in logs["receiver"]):
+        if secret in record or secret in events or (secret not in (WIFI_NAME, PHONE) and secret in logs["receiver"]):
             wrong.append(f"in the diagnostics or the receiver's log: {secret[:6]}…")
     return wrong
 

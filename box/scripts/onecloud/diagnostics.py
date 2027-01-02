@@ -6,6 +6,11 @@ were lost (2026-10-11: the boots of a laggy test drive kept 3 s each). This log 
 card and fsynced. Each line holds the box side (load, temperature, memory, stations) and the noteworthy
 receiver log lines since the previous line, including the viewer's own playback numbers ("viewer stats").
 Two files of at most MAX_BYTES each are kept.
+
+1.8.6: the samples hold about three hours of driving, and the record of 2026-12-28 began 14 minutes into its boot: how
+that start had gone was no longer in it. So what tells of a start and of each connection (the events, and the lines
+that do not come round by the clock) is also kept in two small files of their own (EVENTS_BYTES each), which a drive
+does not fill, and a box with nobody connected writes one sample in QUIET_EVERY seconds, not one in ten.
 """
 import json
 import os
@@ -21,6 +26,20 @@ import update
 MAX_BYTES = 1_000_000
 INTERVAL = 10
 MAX_LINES = 40
+# While neither the iPhone nor the car has a connection to the box and the receiver has nothing to say, one sample in
+# this many seconds (1.8.6). A box left powered at home wrote 270 equal samples an hour over those of the drives.
+QUIET_EVERY = 300
+# The events file: two files of this size. The five hours of 2026-12-28 would have put 10 KB into it.
+EVENTS_BYTES = 300_000
+# An event that comes round by the clock is not a part of the story (the car's connectivity checks, once a minute each).
+PERIODIC_EVENTS = {"tesla_check"}
+# So that a flood cannot push the starts out of the events file: this many lines at once, then one more in this many
+# seconds. A start and its connection are about 40 lines.
+EVENT_BURST = 120
+EVENT_EVERY = 30
+# Written into the events file each time the samples begin a new file. The samples are two files, so they begin where
+# the events file has the last mark but one: what stands before it there is older than every sample (DiagLog.download).
+ROTATED = '{"event":"rotated"}'
 KEEP = re.compile(r"viewer stats|Receive: (video|audio)|session (active|ended)|display changed|wireless bootstrap"
                   r"|accepted by the iPhone|CarPlay is live|rejecting|WARN|ERROR|^boot "
                   # 1.4.3: why a session ended or came back by the box's own doing (the drive of 2026-11-10 showed a
@@ -40,7 +59,13 @@ KEEP = re.compile(r"viewer stats|Receive: (video|audio)|session (active|ended)|d
                   r"|left the access point"
                   # Review 2026-12-27: somebody waits at a page and the iPhones are called in turn (whom, and what came of
                   # it, the invitations' own lines say), and CarPlay ended on the box's page.
-                  r"|for CarPlay: inviting|ended on the box's page")
+                  r"|for CarPlay: inviting|ended on the box's page"
+                  # 1.8.6: the box calls an iPhone that has come back to its Wi-Fi, before any page is open.
+                  r"|back on the box's Wi-Fi")
+# The kept lines that come round by the clock: the page's report (its events, " ev=", are no report), the receiver's
+# five-second counts, and what the iPhone repeats while it plays. All others tell of something that happened once.
+PERIODIC = re.compile(r"viewer stats (?!.* ev=)|Receive: (video|audio)|resource ownership|audio (un)?duckAudio"
+                      r"|CarPlay app states|car location: last")
 # The supervisor's own lines (review 2026-12-22): when each part of a start was ready and when one was started again.
 # None of them was in the record, so what a slow start waited for had to be worked out from the receiver's. The others
 # name the Wi-Fi and stay on the box (state/logs).
@@ -52,21 +77,84 @@ LINE_CHARS = 300
 VIEWER_CHARS = 1500
 
 
-class DiagLog:
-    def __init__(self, directory: Path, max_bytes=MAX_BYTES):
-        self.directory, self.max_bytes = directory, max_bytes
-        self.current, self.previous = directory / "diag.jsonl", directory / "diag.1.jsonl"
+class Budget:
+    """Lines that may still be written: `burst` at once, one more every `every` seconds."""
 
-    def append(self, record):
-        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        if self.current.exists() and self.current.stat().st_size >= self.max_bytes:
-            self.current.replace(self.previous)
-        fd = os.open(self.current, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+    def __init__(self, burst=EVENT_BURST, every=EVENT_EVERY, clock=time.monotonic):
+        self.burst, self.every, self.clock = burst, every, clock
+        self.left, self.at, self.refused = burst, clock(), 0
+        self.lock = threading.Lock()
+
+    def take(self, count=1):
+        """How many of `count` lines may be written now; the others are counted (see told)."""
+        with self.lock:
+            gained = int((self.clock() - self.at) / self.every)
+            if gained > 0:
+                self.left, self.at = min(self.burst, self.left + gained), self.at + gained * self.every
+            allowed = min(count, self.left)
+            self.left -= allowed
+            self.refused += count - allowed
+            return allowed
+
+    def told(self):
+        """The lines refused since the last call, which the next record written says ("left_out")."""
+        with self.lock:
+            refused, self.refused = self.refused, 0
+            return refused
+
+
+class DiagLog:
+    def __init__(self, directory: Path, max_bytes=MAX_BYTES, events_bytes=EVENTS_BYTES, budget=None):
+        self.directory, self.max_bytes, self.events_bytes = directory, max_bytes, events_bytes
+        self.current, self.previous = directory / "diag.jsonl", directory / "diag.1.jsonl"
+        self.events, self.events_previous = directory / "events.jsonl", directory / "events.1.jsonl"
+        self.budget = budget or Budget()
+
+    @staticmethod
+    def _write(current, previous, limit, line):
+        """One line at the end of `current`, which becomes `previous` first when it is full. True when it did."""
+        rotated = current.exists() and current.stat().st_size >= limit
+        if rotated:
+            current.replace(previous)
+        fd = os.open(current, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         try:
-            os.write(fd, (json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n").encode())
+            os.write(fd, line.encode())
             os.fsync(fd)
         finally:
             os.close(fd)
+        return rotated
+
+    def _event(self, line):
+        self._write(self.events, self.events_previous, self.events_bytes, line)
+
+    def append(self, record):
+        """One line of the record. An event that is a part of the story (all but PERIODIC_EVENTS) goes into the events
+        file as well, the same line: a start always, the others while the budget lasts."""
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        line = json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+        if self._write(self.current, self.previous, self.max_bytes, line):
+            self._event(ROTATED + "\n")   # before anything that is written into the samples' new file
+        kind = record.get("event")
+        if kind and kind not in PERIODIC_EVENTS and (kind == "start" or self.budget.take()):
+            self._event(line)
+
+    def story(self, uptime, log=(), supervisor=()):
+        """The lines of a sample that tell of something that happened once (not PERIODIC), into the events file as one
+        "lines" record with the sample's uptime. More lines than the budget has are left out and counted."""
+        log = [line for line in log if not PERIODIC.search(line)]
+        allowed = self.budget.take(len(log) + len(supervisor))
+        if not allowed:
+            return
+        record = {"event": "lines", "uptime": uptime}
+        if supervisor[:allowed]:
+            record["supervisor"] = list(supervisor[:allowed])
+        if log[:max(0, allowed - len(supervisor))]:
+            record["log"] = log[:max(0, allowed - len(supervisor))]
+        left_out = self.budget.told()
+        if left_out:
+            record["left_out"] = left_out
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._event(json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n")
 
     def text(self, header=None):
         """Both files, oldest first. header: a first line for a download - the release and the clock, which the
@@ -74,6 +162,23 @@ class DiagLog:
         parts = [path.read_text(errors="replace") for path in (self.previous, self.current) if path.exists()]
         first = json.dumps(header, ensure_ascii=False, separators=(",", ":")) + "\n" if header else ""
         return first + "".join(parts)
+
+    def download(self, header):
+        """What a download holds (1.8.6), oldest first: the header, then what the events file has of the time before
+        the samples begin (events, and "lines" records with the lines that told of each start and connection), then
+        the samples, which have the events of their own time at their places. The header says how many lines the
+        first part has ("earlier"); it has none while the samples still hold all there is.
+
+        Where the samples begin: at the last mark but one (ROTATED) in the events file. What the events file has
+        after it is of the samples' own time and is left out, so that nothing is there twice."""
+        earlier = []
+        for path in (self.events_previous, self.events):
+            if path.exists():
+                earlier += path.read_text(errors="replace").splitlines()
+        marks = [index for index, line in enumerate(earlier) if line == ROTATED]
+        earlier = [line for line in earlier[:marks[-2]] if line != ROTATED] if len(marks) >= 2 else []
+        first = json.dumps({**header, "earlier": len(earlier)}, ensure_ascii=False, separators=(",", ":")) + "\n"
+        return first + "".join(line + "\n" for line in earlier) + self.text()
 
 
 class LogTail:
@@ -588,7 +693,7 @@ def clock_offset():
 
 
 def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=INTERVAL, state: Path = None,
-          program: Path = Path(__file__).resolve().parent, supervisor_log: Path = None):
+          program: Path = Path(__file__).resolve().parent, supervisor_log: Path = None, quiet_every=QUIET_EVERY):
     tail = LogTail(receiver_log)
     supervisor_tail = LogTail(supervisor_log) if supervisor_log else None
     # The release this box runs opens every start, so a user's diagnostics say it (2026-10-20: a box still on the
@@ -613,7 +718,8 @@ def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=
                 record = {"uptime": round(time.monotonic(), 1), "mode": status.get("mode")}
                 # Only when it changes (1.4.3): the same sentence 941 times was a tenth of the file.
                 car = {key: status[key] for key in ("tesla_offline", "tesla_internet", "tesla_dns_log") if key in status}
-                if car != said.get("car"):
+                changed = car != said.get("car", {})
+                if changed:
                     said["car"] = car
                     record.update(car)
                 record.update(platform.diagnostics())
@@ -650,10 +756,25 @@ def start(stopped, log: DiagLog, receiver_log: Path, platform, status, interval=
                 lines = keep(tail.read())
                 if lines:
                     record["log"] = lines
-                lines = keep_supervisor(supervisor_tail.read()) if supervisor_tail else []
-                if lines:
-                    record["supervisor"] = lines
+                own = keep_supervisor(supervisor_tail.read()) if supervisor_tail else []
+                if own:
+                    record["supervisor"] = own
+                # Quiet (1.8.6): the box has looked (state) and neither the iPhone nor the car holds a connection to
+                # it, the receiver and the supervisor said nothing worth keeping, and what the car is told has not
+                # changed. Such a sample is written after a sample that was not quiet and then once in quiet_every
+                # seconds; the next one written says how many were not ("skipped").
+                quiet = state is not None and not (lines or own or changed or connections(record.get("tcp"))
+                                                   or connections(record.get("tcp_car")))
+                if quiet and said.get("quiet") and time.monotonic() - said["quiet_at"] < quiet_every:
+                    said["skipped"] = said.get("skipped", 0) + 1
+                    continue
+                if quiet:
+                    said["quiet_at"] = time.monotonic()
+                said["quiet"] = quiet
+                if said.get("skipped"):
+                    record["skipped"] = said.pop("skipped")
                 log.append(record)
+                log.story(record["uptime"], lines, own)
             except Exception as error:   # diagnostics must never take the service down
                 print(f"diagnostics skipped: {type(error).__name__}", flush=True)
 
