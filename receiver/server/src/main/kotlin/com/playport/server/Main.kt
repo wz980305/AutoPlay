@@ -113,4 +113,4 @@ private fun CarPlayServer.hasIdentity(): Boolean = try {
 }
 
 private fun projectVersion(): String =
-    CarPlayServer::class.java.`package`?.implementationVersion ?: "1.8.5"
+    CarPlayServer::class.java.`package`?.implementationVersion ?: "1.8.6"
