@@ -33,6 +33,11 @@ def said(what):
 class BlueZ:
     def __init__(self, bus):
         self.bus, self.powered, self.connected, self.profile = bus, False, False, None
+        # The links that are up. The event loop holds its tasks by weak references only, and the streams of an idle
+        # link hold nothing: a task nobody else holds on to is destroyed at the next garbage collection, and its link
+        # with it. On 2027-01-02 that ended an invitation 15 ms into its handoff (GitHub's run of pull request 9:
+        # "Task was destroyed but it is pending!" here, "iAP2 link ended" at the receiver; every run before had passed).
+        self.links = set()
 
     def objects(self):
         return {ADAPTER: {"org.bluez.Adapter1": {
@@ -56,7 +61,9 @@ class BlueZ:
         if message.member == "RegisterProfile":
             self.profile = message.sender
         if message.member == "ConnectProfile":
-            asyncio.get_running_loop().create_task(self.connect(message))
+            link = asyncio.get_running_loop().create_task(self.connect(message))
+            self.links.add(link)
+            link.add_done_callback(self.links.discard)
             return True
         return Message.new_method_return(message)
 
