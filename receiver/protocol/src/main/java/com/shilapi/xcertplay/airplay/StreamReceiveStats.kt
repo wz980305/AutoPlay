@@ -21,6 +21,12 @@ internal class StreamReceiveStats(
      *  did not make (still screen, a pause); one it does not have is a frame that came late (2026-12-15). */
     private var lastFrameTime = 0L
     private var maxFrameStepUs = -1L
+    /** The frames of this window and how far apart the iPhone made them, by its own times (review 2027-01-02): steps of
+     *  up to 21 ms (60 a second), up to 42 (30), up to 58 (20) and longer ones. The page asks for 60 frames a second and
+     *  about 36 arrived on every drive since November 2026, whatever the version; the counts were all there was to go
+     *  by. These say whether the iPhone makes 30 with some in between, or 60 of which it leaves some out. */
+    private var frames = 0
+    private val paces = IntArray(4)
     /** Freezes as the page counts them (a gap of over 250 ms with frames flowing before and after it), seen where the
      *  stream enters the box, and for each whether the iPhone's own times have the gap ("src": it made no frame) or
      *  not ("up": the frame was made in time and came late, the iPhone's Wi-Fi to the box). The window's two maxima
@@ -62,8 +68,13 @@ internal class StreamReceiveStats(
         var stepUs = -1L
         if (ntp != 0L && last != 0L && java.lang.Long.compareUnsigned(ntp, last) > 0) {
             val step = ntpToMicros(ntp - last)
-            if (step < 60_000_000L) { stepUs = step; maxFrameStepUs = maxOf(maxFrameStepUs, step) }
+            if (step < 60_000_000L) {
+                stepUs = step
+                maxFrameStepUs = maxOf(maxFrameStepUs, step)
+                paces[if (step <= 21_000) 0 else if (step <= 42_000) 1 else if (step <= 58_000) 2 else 3]++
+            }
         }
+        frames++
         if (ntp != 0L) lastFrameTime = ntp
         // The freeze rule of the page (video.ts pushFrame), on the times the frames reached the box.
         val gapNs = if (lastFrameAtNs != 0L) processingStart - lastFrameAtNs else Long.MAX_VALUE
@@ -91,11 +102,14 @@ internal class StreamReceiveStats(
     fun flush(ended: Boolean = false) {
         val now = nowNs()
         if (!ended && now - windowStart < 5_000_000_000L) return
+        val pace = if (frames > 0) " frames=$frames at60=${paces[0]} at30=${paces[1]} at20=${paces[2]} slower=${paces[3]}" else ""
         val frameStep = (if (maxFrameStepUs >= 0) " ptsMaxMs=${(maxFrameStepUs + 500) / 1000}" else "") +
             (if (stalls > 0) " stalls=$stalls srcStalls=$sourceStalls upStalls=$uplinkStalls srcMaxMs=$sourceMaxMs upMaxMs=$uplinkMaxMs" else "")
+        // Numbered packets (audio over UDP) can be missing or late; the screen's frames come over TCP and have no
+        // numbers, so its line leaves the two counts out and stays within what the box's record keeps of a line.
+        val order = if (nextSequence != null) " seqForwardGaps=$forwardGapPackets lateOrDuplicate=$lateOrDuplicate" else ""
         runCatching { report("Receive: $label packets=$packets bytes=$bytes readMaxMs=${maxReadNs / 1_000_000} " +
-            "processMaxUs=${maxProcessNs / 1000} seqForwardGaps=$forwardGapPackets " +
-            "lateOrDuplicate=$lateOrDuplicate ended=$ended$frameStep") }
+            "processMaxUs=${maxProcessNs / 1000}$order$pace ended=$ended$frameStep") }
         windowStart = now
         packets = 0
         bytes = 0
@@ -104,6 +118,8 @@ internal class StreamReceiveStats(
         forwardGapPackets = 0
         lateOrDuplicate = 0
         maxFrameStepUs = -1L
+        frames = 0
+        paces.fill(0)
         stalls = 0; sourceStalls = 0; uplinkStalls = 0; sourceMaxMs = 0; uplinkMaxMs = 0
     }
 

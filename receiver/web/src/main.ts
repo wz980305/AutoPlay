@@ -36,7 +36,7 @@ let reportFrames = 0, reportBytes = 0, reportStart = performance.now();
 // Touch-to-picture: from a finger down on a still picture to the next painted frame (network both ways,
 // the iPhone's render and encode, our decode). An animating screen would answer with a frame it was
 // sending anyway, so only taps after at least 150 ms without a frame count.
-let lastPaintAt = 0, handledDownAt = 0, touchSum = 0, touchCount = 0;
+let lastPaintAt = 0, handledDownAt = 0, touchSum = 0, touchCount = 0, touchMax = 0, reports = 0;
 // The same, per second, for the debug overlay (debug-hud.ts).
 let hudFrames = 0, hudBytes = 0, hudStart = performance.now();
 /** The page's state (viewer audit V3). The screen without a picture is a function of it, of how long the link to the box
@@ -300,7 +300,7 @@ const video = new VideoPlayer(canvas, decoderError, () => {
   const now = performance.now();
   if (input.lastDownAt > handledDownAt) {
     handledDownAt = input.lastDownAt;
-    if (input.lastDownAt - lastPaintAt >= 150) { touchSum += now - input.lastDownAt; touchCount++; }
+    if (input.lastDownAt - lastPaintAt >= 150) { const took = now - input.lastDownAt; touchSum += took; touchCount++; touchMax = Math.max(touchMax, took); }
   }
   lastPaintAt = now;
 }, () => send({ type:'keyframe' }), fit, compatDisplay);
@@ -787,15 +787,23 @@ window.setInterval(() => {
   else if (connection.isOpen && !document.hidden && now - lastHeard > 8000) revive();
   else if (!document.hidden && closedAt && now - closedAt > RELOAD_AFTER_MS) reloadWhenBoxAnswers();
 }, 1000);
+// What the report says of touches (review 2027-01-02): "taps" is every finger put down, "touches" those that could be
+// timed and "touchMs", "touchMaxMs" their delay to the next picture. Only a touch on a still screen can be timed, since
+// on a moving one the next picture would have come anyway; until 1.8.5 the report had the timed ones alone (5 to 7 a
+// drive), and how many there had been in all was not known. "dark": the browser says the car's screen is dark
+// (prefers-color-scheme), "night": what this page asks CarPlay for; whether the first follows the car is what a drive
+// into the evening will show (then 「跟随系统」 can do what 「日落到日出」 works out). The start-up times, which never
+// change while the page stays, come with every sixth report (and with the first picture, ev 16).
 window.setInterval(()=>{
-  const now=performance.now(),seconds=Math.max(1,(now-reportStart)/1000),stalls=video.takeStalls();
+  const now=performance.now(),seconds=Math.max(1,(now-reportStart)/1000),stalls=video.takeStalls(),taps=input.takeDowns();
   send({type:'stats',stats:{fps:reportFrames/seconds,decodeMs:video.decodeLatencyMs,queue:video.decodeQueueSize,
     kbps:reportBytes*8/1000/seconds,hidden:document.hidden?1:0,
-    width:canvas.width,height:canvas.height,...boxStats(),...(touchCount?{touchMs:touchSum/touchCount,touches:touchCount}:{}),
-    ...startupStats(),chrome:chromeMajor,compat:compatDisplay?1:0,desync:video.desynchronized,build:BUILD,webView,teslaMode:TESLA?1:0,...(revived?{revived}:{}),fastDecoder:fastDecoder()?1:0,hevcDecodes:hevcDecodes?1:0,hevc:display?.hevc?1:0,...stalls,...lag.take(performance.now()),...locationFeed.take(),...sunStats(),...(locationFeed.enabled?{locGcj:datumInUse()==='gcj02'?1:0,locAuto:datumSelect.value==='auto'?1:0}:{})}});
+    width:canvas.width,height:canvas.height,...boxStats(),...(taps?{taps}:{}),...(touchCount?{touchMs:touchSum/touchCount,touchMaxMs:touchMax,touches:touchCount}:{}),
+    dark:darkQuery.matches?1:0,night:nightNow()?1:0,
+    ...(reports++%6===0?startupStats():{}),chrome:chromeMajor,compat:compatDisplay?1:0,desync:video.desynchronized,build:BUILD,webView,teslaMode:TESLA?1:0,...(revived?{revived}:{}),fastDecoder:fastDecoder()?1:0,hevcDecodes:hevcDecodes?1:0,hevc:display?.hevc?1:0,...stalls,...lag.take(performance.now()),...locationFeed.take(),...sunStats(),...(locationFeed.enabled?{locGcj:datumInUse()==='gcj02'?1:0,locAuto:datumSelect.value==='auto'?1:0}:{})}});
   judgeDecoder(video.decodeLatencyMs, reportFrames/seconds);
   if (active) judgeFrameRate(stalls.caughtUp);
-  reportFrames=0;reportBytes=0;reportStart=now;touchSum=0;touchCount=0;
+  reportFrames=0;reportBytes=0;reportStart=now;touchSum=0;touchCount=0;touchMax=0;
 },10000);
 // Debug overlay: off unless turned on in Display (kept in this browser); nothing is counted differently while it is off.
 const hud = el('debug-hud'), hudSwitch = el<HTMLInputElement>('debug-hud-on');

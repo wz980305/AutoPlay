@@ -27,6 +27,9 @@ const BEHIND_FRAMES = 8;
 const BEHIND_MS = 200;
 /** While skipping, the phone is asked for a keyframe at most this often (the box passes every ask on). */
 const KEYFRAME_ASK_MS = 1000;
+// The shortest gap counted as a hole: what the box's own rule for a pause of the iPhone's begins at
+// (StreamReceiveStats.PAUSE_NS, half a freeze), so that every gap from here on is known to be the iPhone's or not.
+const HOLE_MS = 125;
 
 /** Decodes CarPlay's H.264/H.265 stream with WebCodecs and paints it to a canvas. */
 export class VideoPlayer {
@@ -102,6 +105,15 @@ export class VideoPlayer {
   private lastBoxGaps = [NaN, NaN];
   private skipping = false;
   private keyframeAskedAt = -Infinity;
+  /** Holes (review 2027-01-02): gaps of HOLE_MS to 250 ms with frames flowing before and after, too short to be counted
+   *  as a freeze and long enough to be seen as a hitch (five frames at 36 a second), in which frames were made and came
+   *  late. A gap the iPhone made itself by having nothing new to show is none: the box marks the frame that ends one
+   *  (afterPause), for gaps of over 125 ms at the box, which is why holes begin there. On 2026-12-28 there was a hole
+   *  every 10.5 s, 203 in 41 minutes, frames made in time that reached the box 0.14 to 0.19 s late, and only the box's
+   *  five-second maxima showed them. "holesLink": those of which the way from the box to this page holds more than
+   *  half (the others are on the iPhone's side of the box). */
+  private hole = VideoPlayer.noHoles();
+  private static noHoles() { return { holes: 0, holeMaxMs: 0, holesLink: 0 }; }
   private static noStalls() { return { stalls: 0, stallMaxMs: 0, slowFrames: 0, paintMaxMs: 0, skipped: 0, caughtUp: 0 }; }
   private static noSplit() { return { stallsPhone: 0, stallsLink: 0, stallPhoneMs: 0, stallLinkMs: 0, linkMaxMs: -1 }; }
   private static noSkip() { return { pauses: 0, pauseMaxMs: 0, stopped: 0, stoppedMaxMs: 0 }; }
@@ -126,11 +138,11 @@ export class VideoPlayer {
     return this.freezeAt.length;
   }
   takeStalls() {
-    const stall = this.stall, split = this.split, skip = this.skip;
-    this.stall = VideoPlayer.noStalls(); this.split = VideoPlayer.noSplit(); this.skip = VideoPlayer.noSkip();
+    const stall = this.stall, split = this.split, skip = this.skip, hole = this.hole;
+    this.stall = VideoPlayer.noStalls(); this.split = VideoPlayer.noSplit(); this.skip = VideoPlayer.noSkip(); this.hole = VideoPlayer.noHoles();
     const { linkMaxMs, ...sides } = split;
     return { ...stall, ...(sides.stallsPhone || sides.stallsLink ? sides : {}), ...(linkMaxMs >= 0 ? { linkMaxMs } : {}),
-      ...(skip.pauses || skip.stopped ? skip : {}) };
+      ...(skip.pauses || skip.stopped ? skip : {}), ...(hole.holes ? hole : {}) };
   }
 
   configure(message: VideoConfigMessage): void {
@@ -264,9 +276,21 @@ export class VideoPlayer {
           split.stallLinkMs = Math.max(split.stallLinkMs, Math.round(link));
         }
       }
+    } else if (before < 60 && held > HOLE_MS && gap < 60 && !this.stoppedDuring(this.lastArrivalAt - held, this.lastArrivalAt, now)) {
+      // The iPhone's own pause is none, as for a freeze above. (The box marks one when its own gap was over 125 ms, so
+      // in a gap this short the way to the page cannot hold the greater part as well.)
+      if (!this.lastAfterPause) {
+        const hole = this.hole;
+        hole.holes++; hole.holeMaxMs = Math.max(hole.holeMaxMs, Math.round(held));
+        if (!Number.isNaN(heldAtBox) && held - heldAtBox > held / 2) hole.holesLink++;
+      }
     }
     this.lastAfterPause = message.afterPause === true;
-    if (!Number.isNaN(boxGap) && Number.isFinite(gap)) this.split.linkMaxMs = Math.max(this.split.linkMaxMs, Math.round(Math.max(0, gap - boxGap)));
+    // How much the way from the box delayed this frame. A gap in which this page itself was stopped is not the way's
+    // (review 2027-01-02): the record of 2026-12-28 had linkMaxMs of 71 s and 179 s, and both were the browser
+    // stopping the page, which "stopped" and the page's own events say already.
+    if (!Number.isNaN(boxGap) && Number.isFinite(gap) && !(gap > 250 && this.stoppedDuring(this.lastArrivalAt, now, now)))
+      this.split.linkMaxMs = Math.max(this.split.linkMaxMs, Math.round(Math.max(0, gap - boxGap)));
     this.lastGaps = [held, gap];
     this.lastBoxGaps = [heldAtBox, boxGap];
     if (sent) this.lastSentUs = sent;

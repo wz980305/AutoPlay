@@ -57,10 +57,36 @@ class StreamReceiveStatsTest {
         assertTrue(output.single(), output.single().endsWith("ended=true ptsMaxMs=180"))
 
         assertFalse("no freeze, no freeze figures", output.single().contains("stalls="))
+        assertFalse("frames have no numbers to be missing or late by", output.single().contains("seqForwardGaps"))
 
         val none = mutableListOf<String>()
         StreamReceiveStats("video", none::add) { 0L }.apply { frameTime(0L); flush(ended = true) }
         assertFalse("no times, no figure", none.single().contains("ptsMaxMs"))
+    }
+
+    @Test fun howFarApartTheIphoneMakesItsFrames() {
+        // The page asks for 60 a second; about 36 arrived on every recorded drive (review 2027-01-02).
+        val output = mutableListOf<String>()
+        var clock = 0L
+        val stats = StreamReceiveStats("video", output::add) { clock }
+        var sender = 0L
+        fun ntp(micros: Long) = ((100L + micros / 1_000_000) shl 32) or ((micros % 1_000_000) * (1L shl 32) / 1_000_000)
+        fun frame(stepMicros: Long) { sender += stepMicros; stats.received(1000); stats.frameTime(ntp(sender)); stats.processed() }
+        frame(0)                                   // the first has no step
+        repeat(3) { frame(16_667) }                // 60 a second
+        repeat(5) { frame(33_333) }                // 30
+        frame(50_000)                              // 20
+        // Each still within its own, just under its limit: a time in the stream's 32.32 fixed point is a µs off at most.
+        frame(20_990); frame(41_990); frame(57_990)
+        frame(58_010); frame(1_000_000)            // slower
+        stats.flush(ended = true)
+        assertTrue(output.single(), output.single().contains(" frames=15 at60=4 at30=6 at20=2 slower=2 ended=true"))
+        // A new window counts anew, and a stream without frames (audio) says nothing of them.
+        frame(33_333); clock = 6_000_000_000L; frame(33_333)
+        assertTrue(output.last(), output.last().contains(" frames=2 at60=0 at30=2 at20=0 slower=0 ended=false"))
+        val audio = mutableListOf<String>()
+        StreamReceiveStats("audio", audio::add) { 0L }.apply { received(10, 1); flush(ended = true) }
+        assertFalse(audio.single(), audio.single().contains("frames="))
     }
 
     @Test fun aFreezeIsTheIphonesOrItsWifis() {

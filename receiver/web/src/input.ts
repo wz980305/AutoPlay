@@ -35,6 +35,9 @@ export class InputController {
   private pendingFlush = 0;
   /** performance.now() of the latest finger down, for the touch-to-picture measurement. */
   lastDownAt = 0;
+  /** Fingers put down since the report before (takeDowns), whether or not they could be timed. */
+  private downs = 0;
+  takeDowns(): number { const count = this.downs; this.downs = 0; return count; }
 
   constructor(
     private readonly surface: HTMLElement,
@@ -80,6 +83,7 @@ export class InputController {
     this.pointers.set(event.pointerId, { slot: this.nextSlot(), x, y, down: true, sentX: x, sentY: y, downAt: now, liftTimer: 0 });
     this.flush();
     this.lastDownAt = now;
+    this.downs++;
   };
 
   private readonly onPointerMove = (event: PointerEvent): void => {
