@@ -9,6 +9,17 @@ class WirelessReconnectTest {
             assertFalse(CarPlayServer.shouldRestartWireless(false, running, 3600_000, false))
         }
     }
+    @Test fun anInvitationWaitsOnlyForWhatIsBeingClosed() {
+        // 2026-12-28: a page opened on a box that had let CarPlay go three hours before, and the invitation still waited
+        // its 0.75 s for a link to close.
+        val gap = CarPlayServer.RESTART_GAP_MS
+        assertEquals("a session is being closed for it", gap, CarPlayServer.restartGap(true, 10_000_000, 0))
+        assertEquals("nothing has been open for hours", 0, CarPlayServer.restartGap(false, 10_000_000, 0))
+        assertEquals("nor ever", 0, CarPlayServer.restartGap(false, 5_000, Long.MIN_VALUE / 2))
+        assertEquals("closed 0.3 s ago: the rest of the wait", gap - 300, CarPlayServer.restartGap(false, 10_300, 10_000))
+        assertEquals("the link it replaces was closed just now", gap, CarPlayServer.restartGap(false, 10_000, 10_000))
+        assertEquals(0, CarPlayServer.restartGap(false, 10_000 + gap, 10_000))
+    }
     @Test fun manualReturnStartsPromptlyAndActiveSessionWins() {
         assertTrue(CarPlayServer.shouldRestartWireless(false, false, 5_000, true))
         assertFalse(CarPlayServer.shouldRestartWireless(false, false, 4_999, true))

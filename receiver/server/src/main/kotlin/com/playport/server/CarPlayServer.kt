@@ -76,6 +76,10 @@ class CarPlayServer(
     /** The identity files are there and cannot be used: no wireless CarPlay, and the page says why. */
     private val identityUnusable: Boolean = false,
     private val isThisBox: (String) -> Boolean = ::fromThisBox,
+    /** The access point's stations (`iw dev AP station dump`), or null when they cannot be read. */
+    private val stations: (String) -> String? = { StationWatch.stationDump(it) },
+    /** How long an iPhone has to have been off the box's Wi-Fi for its return to be one (ReturnWatch). */
+    awayMs: Long = ReturnWatch.AWAY_MS,
 ) : Closeable {
     private val log = LoggerFactory.getLogger("playport")
 
@@ -127,8 +131,12 @@ class CarPlayServer(
     @Volatile private var lastPeer: String? = null
     /** One invitation for the owner of a session that dropped by itself (1.4.1, WirelessSessionRecovery). */
     private val sessionRecovery = WirelessSessionRecovery()
+    /** The box's access point, once the supervisor has named it. */
+    private val accessPoint = StationWatch.fromEnvironment(env)
     /** Whether that owner is still on the box's Wi-Fi while its session looks alive (StationWatch). */
-    private val stationWatch = StationWatch(StationWatch.fromEnvironment(env))
+    private val stationWatch = StationWatch(accessPoint, stations = stations)
+    /** Whether an iPhone has come back to the box's Wi-Fi while CarPlay is let go for want of a page (ReturnWatch). */
+    private val returnWatch = ReturnWatch(awayMs, everyMs = lookMs * 3)
 
     /** Whom to invite while somebody waits at a page, and what the page is told meanwhile (review 2026-12-27). */
     private val round = CallRound()
@@ -154,6 +162,9 @@ class CarPlayServer(
     @Volatile private var invitedAt = 0L
     @Volatile private var handoffAcceptedAt = Long.MIN_VALUE / 2
     @Volatile private var handoffRetried = false
+    /** When an invitation's Bluetooth link or a session was last closed: the next invitation keeps its distance from
+     *  that (restartGap). */
+    @Volatile private var closedAt = Long.MIN_VALUE / 2
     /** Until when, and how many more times, a failed invitation is repeated at once (after a display change). */
     @Volatile private var quickRetryUntil = Long.MIN_VALUE / 2
     @Volatile private var quickRetriesLeft = 0
@@ -384,6 +395,7 @@ class CarPlayServer(
             log.info("CarPlay session ended peer={}", session.host)
             if (activeSession !== session) return
             activeSession = null
+            closedAt = System.nanoTime() / 1_000_000
             stationWatch.watch(null)
             // A session the receiver closed itself to apply a new display is already being re-invited;
             // flagging it as ended made the supervisor start a second invitation that cut off the first
@@ -782,16 +794,23 @@ class CarPlayServer(
         when (idleTimer.action(now, hub.viewerCount > 0, activeSession)) {
             IdleAction.RELEASE -> {
                 sessionRecovery.cancel()
-                log.info("no viewer for {} s: CarPlay released until a page opens", releaseMs / 1000)
+                returnWatch.reset()
+                log.info("no viewer for {} s: CarPlay released until a page opens or the iPhone comes back", releaseMs / 1000)
                 dropWireless()
                 runCatching { activeSession?.close() }
                 return
             }
-            IdleAction.WAIT -> return
-            IdleAction.RESUME -> if (!round.on(now)) {   // the page's own round does it, below
-                log.info("a viewer opened the page: inviting the iPhone again")
-                restartWireless()
+            IdleAction.WAIT -> {
+                callBack(now)
                 return
+            }
+            IdleAction.RESUME -> {
+                returnWatch.reset()
+                if (!round.on(now)) {   // the page's own round does it, below
+                    log.info("a viewer opened the page: inviting the iPhone again")
+                    restartWireless()
+                    return
+                }
             }
             IdleAction.NONE -> {}
         }
@@ -863,12 +882,42 @@ class CarPlayServer(
         restartWireless(confirmedPresent = true)
     }
 
+    /**
+     * CarPlay is let go for want of a page, and an iPhone that had gone is on the box's Wi-Fi again (ReturnWatch):
+     * somebody is getting in. It is called once, so that CarPlay is there when the page opens. Whether it takes the
+     * call or not, nothing more is sent until a page asks or it has gone and come back again; a session that comes of
+     * it has the usual wait for a page (IdleReleaseTimer) and is released like any other.
+     */
+    private fun callBack(now: Long) {
+        if (presenceHelper == null || release != null || activeSession != null) {
+            returnWatch.reset()
+            return
+        }
+        if (wireless?.running == true) return
+        val back = returnWatch.back(now) {
+            val ap = runCatching(accessPoint).getOrNull()?.takeIf { it.matches(ACCESS_POINT) } ?: return@back null
+            val phones = files.wifiAddresses().ifEmpty { return@back null }
+            val dump = stations(ap) ?: return@back null
+            phones.any { StationWatch.listed(dump, it) }
+        }
+        if (!back) return
+        // The helper has the last word: it knows each iPhone by the address it answers from, and whom to leave alone.
+        val phone = selectPhone() ?: return
+        if (closed.get() || activeSession != null || release != null) return
+        returnWatch.called()
+        selectedPhone = phone
+        log.info("an iPhone is back on the box's Wi-Fi after {} min away: inviting it ahead of the page", returnWatch.awayMinutes)
+        restartWireless(confirmedPresent = true)
+        invitedPhone = null   // not one that can be "declined": one call, and nobody waits for it
+    }
+
     /** Calls off the invitation, one about to go out as well; whether one was under way. */
     private fun dropWireless(): Boolean = synchronized(this) {
         ++wirelessGeneration
         val link = wireless ?: return false
         wireless = null
         link.close()
+        closedAt = System.nanoTime() / 1_000_000
         true
     }
 
@@ -1063,9 +1112,15 @@ class CarPlayServer(
         val current = wireless
         wireless = null
         current?.close()
+        // Remembered, so that an invitation which takes this one's place a moment later keeps the distance as well.
+        if (current != null) closedAt = lastBootstrapAt
+        // The link that was just closed, or a session that is closing, needs a moment to let go of Bluetooth. Until 1.8.5
+        // every invitation waited for that, also the first one to a page that opened on a parked box, where nothing had
+        // been open for hours (0.76 s of the 4.7 s to the first picture on 2026-12-28).
+        val gap = restartGap(activeSession != null, lastBootstrapAt, closedAt)
         Thread(
             {
-                Thread.sleep(750)
+                if (gap > 0) Thread.sleep(gap)
                 synchronized(this@CarPlayServer) {
                     if (closed.get() || generation != wirelessGeneration || activeSession != null) return@Thread
                     if (presenceHelper != null && !bootInvite && !confirmedPresent && !selectedPresent()) return@Thread
@@ -1117,6 +1172,12 @@ class CarPlayServer(
         internal fun shouldRestartWireless(active: Boolean, running: Boolean, elapsedMs: Long, present: Boolean, justEnded: Boolean = false): Boolean =
             !active && present && (justEnded || elapsedMs >= (if (running) 15_000L else 5_000L))
 
+        /** How long an invitation waits before it goes out at [now]: [RESTART_GAP_MS] while a session is still [open]
+         *  (it is being closed for it), what is left of that since a link or a session was last closed at [closedAt]
+         *  (now, for the link this invitation replaces), and nothing when that is long ago. */
+        internal fun restartGap(open: Boolean, now: Long, closedAt: Long): Long =
+            if (open) RESTART_GAP_MS else (RESTART_GAP_MS - (now - closedAt)).coerceIn(0, RESTART_GAP_MS)
+
         /** A failed invitation is repeated at once while [now] is before [until] and retries are [left]. */
         internal fun quickRetry(now: Long, until: Long, left: Int): Boolean = left > 0 && now < until
 
@@ -1127,6 +1188,9 @@ class CarPlayServer(
         /** Music gain under a prompt when duckAudio names no usable volume (about -14 dB). */
         private const val DUCK_DEFAULT_LEVEL = 0.2
         private const val SUPERVISOR_INTERVAL_MS = 2_000L
+        /** From the close of an invitation's Bluetooth link, or of a session, to the next invitation. */
+        internal const val RESTART_GAP_MS = 750L
+        private val ACCESS_POINT = Regex("[A-Za-z0-9._-]{1,15}")
         /** From one invitation to the next at the least, however quickly the first came to nothing. */
         private const val CALL_PAUSE_MS = 5_000L
         /** An invitation without a yes after this long gives the next iPhone its turn (the bridge gives up on one that

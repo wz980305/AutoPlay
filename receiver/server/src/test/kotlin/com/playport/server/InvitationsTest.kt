@@ -73,14 +73,16 @@ class InvitationsTest {
         return Files.move(part, dir.resolve(name), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
     }
 
-    private fun start(wireless: Boolean = true, lookMs: Long = 100) {
+    private fun start(wireless: Boolean = true, lookMs: Long = 100, more: Map<String, String> = emptyMap(), awayMs: Long = ReturnWatch.AWAY_MS) {
         val config = ServerConfig(identityDir = dir.resolve("identity"), stateDir = dir.resolve("state"), bindAddress = "127.0.0.1",
             airPlayPort = airPlayPort, accessToken = TOKEN, displayWidth = 1184, displayHeight = 920, displayFps = 30, uiScale = 100,
             mdns = "off", wireless = wireless, wifiSsid = "LAB-WIFI", wifiPassphrase = "lab-passphrase", wifiChannel = 149, bluetoothBridge = bluetooth.path)
         receiver = CarPlayServer(config, null, env = mapOf(
             "CARPLAY_PRESENCE_HELPER" to helper.toString(), "CARPLAY_PRESENCE_STATE" to dir.resolve("phone-presence.json").toString(),
-            "CARPLAY_STATUS_FILE" to dir.resolve("status.json").toString(), "CARPLAY_RELEASE_FILE" to dir.resolve("release-request.json").toString()),
-            lookMs = lookMs, callPauseMs = 1_000, isThisBox = { false }).also { open.add(it) }
+            "CARPLAY_STATUS_FILE" to dir.resolve("status.json").toString(), "CARPLAY_RELEASE_FILE" to dir.resolve("release-request.json").toString()) + more,
+            lookMs = lookMs, callPauseMs = 1_000, isThisBox = { false },
+            // The access point's stations, as the test lists them.
+            stations = { runCatching { Files.readString(dir.resolve("stations")) }.getOrNull() }, awayMs = awayMs).also { open.add(it) }
         val http = embeddedServer(Netty, port = 0, host = "127.0.0.1") { receiver.hub.install(this, dir) }.start(false)
         open.add(Closeable { http.stop(0, 500) })
         httpPort = runBlocking { http.engine.resolvedConnectors().first().port }
@@ -178,6 +180,48 @@ class InvitationsTest {
         page.say("""{"type":"invite","tapped":true}""")
         answer(anna, keys)
         assertNotNull(page.says("\"sessionActive\":true"))
+    }
+
+    @Test fun anIPhoneThatComesBackIsCalledOnceAheadOfThePage() {
+        // 2026-12-28: CarPlay had been let go for want of a page, the iPhone came back to the box's Wi-Fi, and nothing was
+        // sent until the page opened 34 s later. Anna's iPhone as the helper has learned it on the Wi-Fi, and the access
+        // point's own list of stations.
+        val wifi = "02:00:00:00:00:a1"
+        file("phone-presence.json", """{"paired":["$anna"],"names":{"$anna":"Anna"},"last_phone":"$anna",
+            |"phones":{"$anna":{"networks":{"100.96.0.0/24":{"ip":"100.96.0.150","mac":"${wifi.replace(":", "")}"}}}}}""".trimMargin())
+        fun stations(vararg listed: String) = file("stations", listed.joinToString("") { "Station $it (on lab0)\n\tinactive time:\t0 ms\n" })
+        stations(wifi)
+        start(more = mapOf("CARPLAY_IDLE_RELEASE_SECONDS" to "1", "CARPLAY_AP_INTERFACE" to "lab0"), awayMs = 600)
+        val keys = LabPhone.Keys(anna)
+        val first = answer(anna, keys)
+        assertTrue("nobody looks at a page: CarPlay is let go", first.closedByReceiver(5_000))
+        file("present", anna)   // still on the box's Wi-Fi, as the helper would say
+        val calls = letters()
+        Thread.sleep(1_200)
+        assertEquals("the one that was let go is not called back", calls, letters())
+        stations()              // the Wi-Fi drops for a moment
+        Thread.sleep(250)
+        stations(wifi)
+        Thread.sleep(1_000)
+        assertEquals("nor after a drop of the Wi-Fi", calls, letters())
+        stations()              // gone with its owner
+        Thread.sleep(1_200)
+        stations(wifi)          // and back: somebody is getting in
+        val second = answer(anna, keys)
+        assertEquals("called once", calls + "A", letters())
+        assertFalse("CarPlay is there before any page", second.closedByReceiver(300))
+        assertTrue("and is let go again when no page opens", second.closedByReceiver(5_000))
+        Thread.sleep(1_200)
+        assertEquals("after which it is left alone", calls + "A", letters())
+        // It goes and comes back once more and does not take the call (its Bluetooth is off): one call for one return,
+        // not one at every look for as long as the helper is asked who is back.
+        bluetooth.away(anna)
+        stations()
+        Thread.sleep(1_200)
+        stations(wifi)
+        waitFor("called after another absence") { letters().length > calls.length + 1 }
+        Thread.sleep(2_500)
+        assertEquals("one call, answered or not", calls + "AA", letters())
     }
 
     @Test fun anotherIPhoneIsGivenTheTurn() {
